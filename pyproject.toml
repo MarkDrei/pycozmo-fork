@@ -60,6 +60,7 @@ script-files = [
     "tools/pycozmo_replay.py",
     "tools/pycozmo_update.py",
     "tools/pycozmo_resources.py",
+    "tools/pycozmo_render.py",
     "tools/pycozmo_app.py",
 ]
 

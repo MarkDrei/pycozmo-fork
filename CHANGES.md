@@ -3,6 +3,8 @@ Revision History
 
 Unreleased
 ----------
+- Added off-line animation rendering: pycozmo.anim_renderer turns animation clips into per-frame display,
+    head, lift and backpack light states, and pycozmo_render.py renders them to MP4 or GIF without a robot.
 - Fixed procedural face rendering failing for lids with negative bend (683 keyframes in 53 stock animations,
     e.g. anim_bored_02) and for very narrow eyes (e.g. anim_guarddog_settle_01).
 - Fixed all mypy findings and made mypy checks required in CI. Modernized type hints for Python 3.11+.
