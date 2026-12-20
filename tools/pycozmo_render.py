@@ -7,7 +7,8 @@ Shows the OLED display as Cozmo would, labelled with the clip name, plus a small
 lift height, backpack lights, body motion and sound triggers.
 
 Requires the Cozmo resources (pycozmo_resources.py download) and ffmpeg, either on the PATH or via
-"pip install imageio-ffmpeg".
+"pip install imageio-ffmpeg". Sound needs vgmstream-cli (https://vgmstream.org) on the PATH or in the
+PYCOZMO_VGMSTREAM environment variable, to decode the WWise audio files.
 
 Examples:
     pycozmo_render.py --list --filter happy
@@ -25,11 +26,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import wave
+
+import numpy as np
 
 from PIL import Image, ImageDraw, ImageFont
 
 import pycozmo
 from pycozmo import anim_encoder, anim_renderer, robot
+from pycozmo.audiokinetic.resolver import EventResolver, decode_wem, find_vgmstream
 
 
 WIDTH, HEIGHT = 640, 400
@@ -147,13 +152,42 @@ def compose(state: anim_renderer.RenderState, fname: str, clip_name: str, durati
     return canvas
 
 
+AUDIO_RATE = 22050
+PAUSE_FRAMES = robot.FRAME_RATE // 3
+
+
+def segment_audio(items: list, sound_dir: str, vgmstream: str, wav: str) -> None:
+    """ Mix the audio of a list of clips, aligned with their video frames, into a WAV file. """
+    resolver = EventResolver(sound_dir)
+    samples_per_frame = AUDIO_RATE / robot.FRAME_RATE
+    tracks = []
+    for _, _, _, clip in items:
+        num_frames = anim_renderer.ClipRenderer(clip).num_frames + PAUSE_FRAMES
+        track = anim_renderer.render_audio(clip, resolver, lambda data: decode_wem(data, vgmstream), AUDIO_RATE)
+        length = int(num_frames * samples_per_frame)
+        track = np.pad(track, (0, max(0, length - len(track))))[:length]
+        tracks.append(track)
+    pcm = (np.clip(np.concatenate(tracks), -1.0, 1.0) * 32767).astype("<i2")
+    with wave.open(wav, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(AUDIO_RATE)
+        w.writeframes(pcm.tobytes())
+
+
 def render_segment(args: tuple) -> str:
     """ Render a contiguous list of clips to one video file (runs in a worker process). """
-    items, out, ffmpeg, face_dir, hud, interpolate = args
+    items, out, ffmpeg, face_dir, hud, interpolate, sound_dir, vgmstream = args
     size = (WIDTH, HEIGHT) if hud else (128 * SCALE, 64 * SCALE)
+    audio_args: list[str] = []
+    if vgmstream:
+        wav = out + ".wav"
+        segment_audio(items, sound_dir, vgmstream, wav)
+        audio_args = ["-i", wav, "-c:a", "aac", "-b:a", "96k"]
     proc = subprocess.Popen(
         [ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}",
-         "-r", str(robot.FRAME_RATE), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "23",
+         "-r", str(robot.FRAME_RATE), "-i", "-"] + audio_args +
+        ["-c:v", "libx264", "-preset", "medium", "-crf", "23",
          "-pix_fmt", "yuv420p", "-g", str(robot.FRAME_RATE * 2), out],
         stdin=subprocess.PIPE)
     assert proc.stdin is not None
@@ -163,7 +197,7 @@ def render_segment(args: tuple) -> str:
             frame = compose(state, fname, clip.name, renderer.duration_ms, index, total, hud)
             proc.stdin.write(frame.tobytes())
         # Short pause after each clip, holding the last frame, so clips are distinguishable.
-        for _ in range(robot.FRAME_RATE // 3):
+        for _ in range(PAUSE_FRAMES):
             proc.stdin.write(frame.tobytes())
     proc.stdin.close()
     if proc.wait() != 0:
@@ -178,6 +212,7 @@ def main() -> None:
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1, help="parallel worker processes")
     parser.add_argument("--list", action="store_true", help="list matching clips and exit")
     parser.add_argument("--no-hud", action="store_true", help="render the display only, without labels")
+    parser.add_argument("--no-audio", action="store_true", help="render without sound")
     parser.add_argument("--no-interpolation", action="store_true",
                         help="show procedural face keyframes without interpolating between them")
     args = parser.parse_args()
@@ -212,9 +247,15 @@ def main() -> None:
         acc += d
 
     out = pathlib.Path(args.output)
+    vgmstream = None
+    if not args.no_audio and out.suffix.lower() != ".gif":
+        vgmstream = find_vgmstream()
+        if not vgmstream:
+            print("vgmstream-cli not found (PATH or PYCOZMO_VGMSTREAM), rendering without sound.")
+    sound_dir = str(pycozmo.util.get_cozmo_asset_dir() / "cozmo_resources" / "sound")
     with tempfile.TemporaryDirectory() as tmp:
         work = [(chunk, os.path.join(tmp, f"seg{i:03}.mp4"), ffmpeg, str(face_dir), not args.no_hud,
-                 not args.no_interpolation) for i, chunk in enumerate(chunks)]
+                 not args.no_interpolation, sound_dir, vgmstream) for i, chunk in enumerate(chunks)]
         print(f"Rendering {total} clips with {len(chunks)} worker(s)...")
         with multiprocessing.Pool(len(chunks)) as pool:
             segments = pool.map(render_segment, work)

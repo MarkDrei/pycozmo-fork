@@ -3,6 +3,9 @@ Revision History
 
 Unreleased
 ----------
+- Added audiokinetic.resolver to resolve WWise event IDs from animation audio keyframes to WEM files, and
+    anim_renderer.render_audio() to mix a clip's sound track. pycozmo_render.py adds sound to videos when
+    vgmstream-cli is available.
 - Animations now play procedural faces interpolated between keyframes (one display image per frame) and play
     face animation sprite sequences, which were ignored before.
 - Fixed animation playback inserting an extra frame after every keyframe, which made densely keyed animations

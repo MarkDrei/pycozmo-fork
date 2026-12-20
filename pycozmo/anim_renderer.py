@@ -11,10 +11,14 @@ sequences) are played back frame by frame, and head and lift keyframes move line
 
 """
 
-from collections.abc import Iterator
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 import os
 import pathlib
+import random
+from typing import TYPE_CHECKING
 
 from PIL import Image
 import numpy as np
@@ -23,12 +27,16 @@ from . import anim_encoder
 from . import procedural_face
 from . import robot
 
+if TYPE_CHECKING:
+    from .audiokinetic.resolver import EventResolver
+
 
 __all__ = [
     "RenderState",
     "ClipRenderer",
 
     "clip_duration_ms",
+    "render_audio",
     "render_face_params",
     "to_display",
 ]
@@ -206,3 +214,59 @@ class ClipRenderer:
     def __iter__(self) -> Iterator[RenderState]:
         for frame in range(self.num_frames):
             yield self.state_at(frame * FRAME_MS)
+
+
+_wem_cache: dict[int, tuple[np.ndarray, int] | None] = {}
+
+
+def render_audio(clip: anim_encoder.AnimClip,
+                 resolver: EventResolver,
+                 decode: Callable[[bytes], tuple[np.ndarray, int]],
+                 sample_rate: int = 22050,
+                 seed: int = 0) -> np.ndarray:
+    """
+    Mix the sounds that a clip's audio keyframes trigger into a mono float32 track that starts at clip time 0.
+
+    Events are picked by their keyframe probabilities and container alternatives at random (seeded), like
+    Cozmo does. decode turns WEM data into samples and a sample rate, e.g. audiokinetic.resolver.decode_wem.
+    """
+    rng = random.Random(f"{clip.name}:{seed}")
+    track = np.zeros(int(clip_duration_ms(clip) * sample_rate / 1000) + 1, dtype=np.float32)
+    for kf in clip.keyframes:
+        if not isinstance(kf, anim_encoder.AnimRobotAudio) or not kf.audio_event_ids:
+            continue
+        # Pick an event: probabilities belong to the event IDs; a remainder below 1.0 means silence.
+        probs = [float(p) for p in kf.probabilities if isinstance(p, (int, float))]
+        probs += [1.0] * (len(kf.audio_event_ids) - len(probs))
+        x = rng.random() * max(1.0, sum(probs[:len(kf.audio_event_ids)]))
+        event_id = None
+        for eid, p in zip(kf.audio_event_ids, probs):
+            if x < p:
+                event_id = eid
+                break
+            x -= p
+        if event_id is None:
+            continue
+        options = resolver.resolve(event_id)
+        if not options:
+            continue
+        start = int(kf.trigger_time_ms * sample_rate / 1000)
+        for source in rng.choice(options):
+            if source.file_id not in _wem_cache:
+                try:
+                    _wem_cache[source.file_id] = decode(source.read())
+                except Exception:   # noqa: E722 - undecodable sources stay silent
+                    _wem_cache[source.file_id] = None
+            decoded = _wem_cache[source.file_id]
+            if decoded is None:
+                continue
+            samples, rate = decoded
+            if rate != sample_rate:
+                n = int(len(samples) * sample_rate / rate)
+                samples = np.interp(np.linspace(0, len(samples) - 1, n), np.arange(len(samples)),
+                                    samples).astype(np.float32)
+            end = start + len(samples)
+            if end > len(track):
+                track = np.concatenate([track, np.zeros(end - len(track), dtype=np.float32)])
+            track[start:end] += samples * kf.volume
+    return track
