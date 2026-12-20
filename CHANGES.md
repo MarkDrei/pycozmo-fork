@@ -3,6 +3,8 @@ Revision History
 
 Unreleased
 ----------
+- Fixed procedural face rendering failing for lids with negative bend (683 keyframes in 53 stock animations,
+    e.g. anim_bored_02) and for very narrow eyes (e.g. anim_guarddog_settle_01).
 - Fixed all mypy findings and made mypy checks required in CI. Modernized type hints for Python 3.11+.
 - Fixed animation controller status change handlers failing on every animation status change, which aborted
     processing of the rest of the robot state update.

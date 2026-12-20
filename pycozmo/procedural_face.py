@@ -137,7 +137,12 @@ class ProceduralLid(ProceduralBase):
         y3 = self.height - 1 + lid_height - bend_height
         x4 = self.width + self.scale_factor_lid_bend
         y4 = self.height - 1 + lid_height + bend_height
-        draw.chord(((x3, y3), (x4, y4)), 0, 180, fill=1)
+        if bend_height >= 0:
+            # Lid edge bulges down into the eye.
+            draw.chord(((x3, y3), (x4, y4)), 0, 180, fill=1)
+        else:
+            # Negative bend: lid edge curves up, so cut the upper half-ellipse out of the lid.
+            draw.chord(((x3, y4), (x4, y3)), 180, 360, fill=0)
 
         # Rotate
         lid = lid.rotate(self.angle + self.angle_offset, resample=RESAMPLE, expand=0)
@@ -308,6 +313,9 @@ class ProceduralEye(ProceduralBase):
         y3 = y1 + int(self.corner_radius * max(self.upper_outer_radius_y, self.upper_inner_radius_y)) - 1
         x4 = x2 - int(self.corner_radius * max(self.upper_inner_radius_y, self.lower_inner_radius_y)) + 2
         y4 = y2 - int(self.corner_radius * max(self.lower_outer_radius_y, self.lower_inner_radius_y)) + 1
+        if x4 < x3 or y4 < y3:
+            # Eye too narrow or flat for a center part, e.g. while closing.
+            return
         draw.rectangle(((x3, y3), (x4, y4)), fill=1)
 
     def _render_lower_inner_pie(self, draw: ImageDraw.ImageDraw, x2: float, y2: float) -> None:
