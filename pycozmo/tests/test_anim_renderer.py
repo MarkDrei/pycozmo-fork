@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from pycozmo import anim_encoder, anim_renderer, procedural_face, robot
+from pycozmo import anim, anim_encoder, anim_renderer, procedural_face, protocol_encoder, robot
 
 
 def face_kf(t: int, center_x: float = 0.0) -> anim_encoder.AnimProceduralFace:
@@ -59,3 +59,24 @@ class TestClipRenderer(unittest.TestCase):
         display = np.array(anim_renderer.to_display(face))
         self.assertFalse(display[1::2].any())
         self.assertTrue(display[::2].any())
+
+
+class TestPreprocessedClip(unittest.TestCase):
+
+    def test_frames_keep_timing(self):
+        # Keyframes 33 ms apart must play on consecutive display frames.
+        lights = [anim_encoder.AnimBackpackLights(trigger_time_ms=t, duration_ms=33) for t in (0, 33, 66, 100)]
+        ppclip = anim.PreprocessedClip.from_anim_clip(anim_encoder.AnimClip("test", lights))
+        frames = ppclip.frames()
+        self.assertEqual(len(frames), 5)
+        self.assertTrue(all(frames))
+
+    def test_face_interpolation_frames(self):
+        clip = anim_encoder.AnimClip("test", [face_kf(0, -20.0), face_kf(1000, 20.0)])
+        images = [pkt for actions in anim.PreprocessedClip.from_anim_clip(clip).frames() for pkt in actions
+                  if isinstance(pkt, protocol_encoder.DisplayImage)]
+        self.assertGreater(len(images), 2)
+        plain = anim.PreprocessedClip.from_anim_clip(clip, interpolate=False)
+        images = [pkt for actions in plain.frames() for pkt in actions
+                  if isinstance(pkt, protocol_encoder.DisplayImage)]
+        self.assertEqual(len(images), 2)

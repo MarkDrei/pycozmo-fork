@@ -3,6 +3,10 @@ Revision History
 
 Unreleased
 ----------
+- Animations now play procedural faces interpolated between keyframes (one display image per frame) and play
+    face animation sprite sequences, which were ignored before.
+- Fixed animation playback inserting an extra frame after every keyframe, which made densely keyed animations
+    play up to two times too slowly.
 - Added off-line animation rendering: pycozmo.anim_renderer turns animation clips into per-frame display,
     head, lift and backpack light states, and pycozmo_render.py renders them to MP4 or GIF without a robot.
 - Fixed procedural face rendering failing for lids with negative bend (683 keyframes in 53 stock animations,

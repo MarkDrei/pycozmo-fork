@@ -6,6 +6,7 @@ Animation clip representation, reading, and preprocessing.
 
 import math
 import os
+import pathlib
 import time
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
@@ -16,6 +17,7 @@ import numpy as np
 
 from .logger import logger
 from . import anim_encoder
+from . import anim_renderer
 from . import image_encoder
 from . import lights
 from . import procedural_face
@@ -39,7 +41,51 @@ class PreprocessedClip(object):
     """ Preprocessed animation clip that can be played back. """
 
     def __init__(self, keyframes: dict[int, list[protocol_encoder.Packet]] | None = None) -> None:
+        # Packets by trigger time in ms.
         self.keyframes = keyframes or defaultdict(list)
+
+    @staticmethod
+    def frame_index(time_ms: float) -> int:
+        """ Display frame (30 fps) at which a keyframe with the given trigger time plays. """
+        return int(round(time_ms * robot.FRAME_RATE / 1000.0))
+
+    def frames(self) -> list[list[protocol_encoder.Packet]]:
+        """ Packets per display frame, from frame 0 to the last frame with packets. """
+        if not self.keyframes:
+            return []
+        frames: list[list[protocol_encoder.Packet]] = \
+            [[] for _ in range(self.frame_index(max(self.keyframes)) + 1)]
+        for time_ms in sorted(self.keyframes):
+            frames[self.frame_index(time_ms)].extend(self.keyframes[time_ms])
+        return frames
+
+    @staticmethod
+    def _face_im_to_pkt(im: Image.Image) -> protocol_encoder.DisplayImage:
+        # The Cozmo protocol expects a 128x32 image, so take only the even lines.
+        np_im = np.array(im)
+        encoder = image_encoder.ImageEncoder(Image.fromarray(np_im[::2]))
+        return protocol_encoder.DisplayImage(image=bytes(encoder.encode()))
+
+    @classmethod
+    def _face_frames(cls, clip: anim_encoder.AnimClip, face_anim_dir: str | pathlib.Path | None,
+                     keyframes: dict[int, list[protocol_encoder.Packet]]) -> None:
+        """ Add one display image per frame where the face changes, interpolating procedural faces. """
+        renderer = anim_renderer.ClipRenderer(clip, face_anim_dir=face_anim_dir, interpolate=True)
+        starts = list(renderer.face_times) + [start for start, sprites in renderer.sprites if sprites]
+        if not starts:
+            return
+        ends = [start + (len(sprites) - 1) * anim_renderer.FRAME_MS for start, sprites in renderer.sprites if sprites]
+        if renderer.face_times:
+            ends.append(renderer.face_times[-1])
+        end = max(ends)
+        last = None
+        for frame in range(cls.frame_index(min(starts)), cls.frame_index(end) + 1):
+            time_ms = frame * anim_renderer.FRAME_MS
+            im = renderer.face_at(time_ms)
+            data = im.tobytes()
+            if data != last:
+                keyframes[int(round(time_ms))].append(cls._face_im_to_pkt(im))
+                last = data
 
     @classmethod
     def keyframe_to_im(cls, keyframe: anim_encoder.AnimProceduralFace) -> Image.Image:
@@ -54,8 +100,18 @@ class PreprocessedClip(object):
         return im
 
     @classmethod
-    def from_anim_clip(cls, clip: anim_encoder.AnimClip) -> "PreprocessedClip":
+    def from_anim_clip(cls, clip: anim_encoder.AnimClip, interpolate: bool = True,
+                       face_anim_dir: str | pathlib.Path | None = None) -> "PreprocessedClip":
+        """
+        Convert an animation clip to packets by trigger time.
+
+        With interpolate, procedural faces are interpolated between keyframes and face animation sprite sequences
+        (from face_anim_dir) are played back, giving one display image per frame where the face changes.
+        Otherwise only the procedural face keyframes themselves are displayed.
+        """
         keyframes: dict[int, list[protocol_encoder.Packet]] = defaultdict(list)
+        if interpolate:
+            cls._face_frames(clip, face_anim_dir, keyframes)
         pkt: protocol_encoder.Packet
         for keyframe in clip.keyframes:
             if isinstance(keyframe, anim_encoder.AnimHeadAngle):
@@ -106,9 +162,11 @@ class PreprocessedClip(object):
                                                                   off_light))
                 keyframes[keyframe.trigger_time_ms + keyframe.duration_ms].append(pkt)
             elif isinstance(keyframe, anim_encoder.AnimFaceAnimation):
-                # TODO
+                # Played back by _face_frames().
                 pass
             elif isinstance(keyframe, anim_encoder.AnimProceduralFace):
+                if interpolate:
+                    continue
                 im = cls.keyframe_to_im(keyframe)
                 encoder = image_encoder.ImageEncoder(im)
                 buf = bytes(encoder.encode())
