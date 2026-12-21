@@ -2,6 +2,20 @@
 PyCozmo
 =======
 
+> **About this fork:** this is a fork of [zayfod/pycozmo](https://github.com/zayfod/pycozmo) with additions that are
+> meant to be offered upstream:
+>
+> - fixes for procedural face rendering crashes on stock animations (negative lid bend, very narrow eyes),
+> - smoother on-robot animation playback: procedural faces interpolated at 30 fps and correct keyframe timing,
+> - an off-line animation renderer (`pycozmo.anim_renderer`) and `tools/pycozmo_render.py` for MP4/GIF previews,
+> - animation sound: Wwise event resolution (`pycozmo.audiokinetic.resolver`), decoded with
+>   [vgmstream](https://github.com/vgmstream/vgmstream).
+>
+> A browser-based simulator built on these lives in
+> [MarkDrei/cozmo-simulator](https://github.com/MarkDrei/cozmo-simulator).
+> The Cozmo animation and sound resources are not part of this repository; they are Anki/DDL property and are
+> downloaded from an archive of the original app with `pycozmo_resources.py download`.
+
 `PyCozmo` is a pure-Python communication library, alternative SDK, and application for the
 [Cozmo robot](https://www.digitaldreamlabs.com/pages/cozmo) . It allows controlling a Cozmo robot directly, without
 having to go through a mobile device, running the Cozmo app.
