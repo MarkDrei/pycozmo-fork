@@ -56,3 +56,18 @@ Sphinx sources in `docs/source/`. Changelog in `CHANGES.md`.
 ## Conventions
 - PEP 8, line length 120, docstrings and tests encouraged (see CONTRIBUTING.md).
 - Keep changes upstream-friendly (small, focused commits) so they could be offered back to zayfod later.
+
+## Upstream contributions (PRs to zayfod/pycozmo)
+Lessons from zayfod's reviews; apply them before opening or updating a PR.
+- Read upstream's current `AGENTS.md` and `CONTRIBUTING.md` first (`git show upstream/master:AGENTS.md`); they
+  change. Rebase the PR branch onto `upstream/master` and account for related fixes zayfod made in the meantime.
+- Every fix gets a test that **fails without the fix**: run the new test against the upstream code before pushing.
+- Find the actual trigger and describe it accurately, with the same wording in the code comment, commit message,
+  CHANGES.md and PR description. Check claims ("happens when …") with a minimal reproduction.
+- Fix the whole class of bug, not the one call site: look for sibling code paths with the same failure and cover
+  them with one shared helper where it fits.
+- Tests: use the named properties and public API (`face.eyes[0].lids[0].bend = -0.5`), not raw indices like
+  `params[5 + 15]`; annotate test methods with `-> None`; match the style of the existing test files.
+- Measure the effect on the stock resources locally (e.g. how many keyframes/clips are affected), but keep tests
+  synthetic.
+- One short CHANGES.md entry at the top of "Unreleased".
