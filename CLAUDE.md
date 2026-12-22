@@ -53,7 +53,10 @@ Lessons from zayfod's reviews; apply them before opening or updating a PR.
   match the existing test files.
 - Code: module order docstring, imports, `__all__`, constants, variables, classes, functions (no module-level work
   between functions, e.g. load fonts lazily); no nested functions; must run on any OS (no hard-coded system paths,
-  POSIX paths for ffmpeg lists).
+  POSIX paths for ffmpeg lists). Import PyCozmo modules one per line (`from pycozmo import audio`), never several in
+  one statement, also in tests. Kill subprocesses (ffmpeg) when writing to them fails or is interrupted.
+- Re-read AGENTS.md after every upstream fetch: zayfod adds rules there, and re-applies them to merged PRs in
+  follow-up cleanups (#147 after #93). Diff it with `git diff <old> upstream/master -- AGENTS.md`.
 - Measure the effect on the stock resources locally (e.g. how many keyframes/clips are affected), but keep tests
   synthetic.
 - One short CHANGES.md entry in "Unreleased", placed where upstream currently adds them (now: at the end). Docs
@@ -68,7 +71,9 @@ Lessons from zayfod's reviews; apply them before opening or updating a PR.
   everything that affects the result. Catch specific exceptions and log failures instead of `except Exception` +
   `noqa` and silent skipping.
 - Shared test helpers go in modules in `tests/`, not imported from other test files. Run the Sphinx build
-  (`sphinx-build -W`) when adding modules to `docs/source/api.rst`.
+  (`sphinx-build -W --keep-going -b html docs/source <out>`; needs `Sphinx myst-parser`, not in the simulator venv)
+  when adding modules to `docs/source/api.rst`.
+- Edge cases worth a test: a movement interrupted by the next keyframe, cleanup on failure.
 - zayfod's decision: face interpolation is off-line only (renderer); robot playback sends procedural face keyframes
   as they are. Anki's Vector engine interpolates per tick (`faceLayerManager.cpp`); revisit only with a test on a
   real robot.
