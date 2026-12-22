@@ -85,6 +85,16 @@ Lessons from zayfod's reviews; apply them before opening or updating a PR.
 - One short CHANGES.md entry in "Unreleased", placed where upstream currently adds them (now: at the end). Docs
   (e.g. README tool list) in the same PR.
 - Keep independent changes in separate PRs (e.g. a tool vs. a playback fix).
+- Reuse what the package has instead of writing a second version: extend existing readers (e.g. `SoundBankReader`)
+  rather than parsing the format again, use `audio._resample()` rather than `np.interp`, raise the package's
+  exceptions (`AudioKineticIOError`).
+- Build features for the robot, not only for off-line tools: library code goes in its own module with robot defaults
+  (e.g. `audio.SAMPLE_RATE`), and tools build on it.
+- No module-level caches that never shrink: keep caches on an object, bounded (`functools.lru_cache`), keyed by
+  everything that affects the result. Catch specific exceptions and log failures instead of `except Exception` +
+  `noqa` and silent skipping.
+- Shared test helpers go in modules in `tests/`, not imported from other test files. Run the Sphinx build
+  (`sphinx-build -W`) when adding modules to `docs/source/api.rst`.
 - zayfod's decision: face interpolation is off-line only (renderer); robot playback sends procedural face keyframes
   as they are. Anki's Vector engine interpolates per tick (`faceLayerManager.cpp`); revisit only with a test on a
   real robot.
