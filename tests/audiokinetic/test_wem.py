@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from pycozmo.audiokinetic import exception, wem
+from pycozmo.audiokinetic import exception
+from pycozmo.audiokinetic import wem
 from tests.audiokinetic.wem_files import ima_block, make_wem
 
 

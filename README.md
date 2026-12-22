@@ -2,15 +2,10 @@
 PyCozmo
 =======
 
-> **About this fork:** this is [zayfod/pycozmo](https://github.com/zayfod/pycozmo) plus additions that are offered
-> upstream and not merged yet:
+> **About this fork:** this is [zayfod/pycozmo](https://github.com/zayfod/pycozmo) with notes for working on it
+> (`CLAUDE.md`). Changes are offered upstream as pull requests.
 >
-> - an off-line animation renderer (`pycozmo.anim_renderer`) and `pycozmo_render` for MP4/GIF previews
->   ([#93](https://github.com/zayfod/pycozmo/pull/93)),
-> - animation sound: WWise event resolution (`pycozmo.audiokinetic.resolver`) and clip audio mixing
->   (`pycozmo.anim_audio`) ([#94](https://github.com/zayfod/pycozmo/pull/94)).
->
-> A browser-based simulator built on these lives in
+> A browser-based simulator built on PyCozmo's animation renderer and animation sound lives in
 > [MarkDrei/cozmo-simulator](https://github.com/MarkDrei/cozmo-simulator).
 > The Cozmo animation and sound resources are not part of this repository; they are Anki/DDL property and are
 > downloaded from an archive of the original app with `pycozmo_resources download`.

@@ -17,6 +17,7 @@ Unreleased
     lift_height_mm field is renamed to lift_angle_rad (thanks to Sebastien Savrimoutou / ssavrim).
 - Fixed animations failing with a ValueError after 255 animations, because the animation ID was not wrapped to one
     byte (thanks to Sebastien Savrimoutou / ssavrim and Gaétan / gaetsiffert).
+- Fixed ImageDecoder shifting parts of some images by a column, when a blank column follows a drawn one.
 - Errors in the connection send thread are now logged instead of ignored (thanks to Arthur / RetroAndDev).
 - Fixed animations playing slower than intended. An empty frame was added after every keyframe. Keyframes are now
     sent in the frame that contains their trigger time (thanks to MarkDrei and Gaétan / gaetsiffert).
@@ -45,8 +46,10 @@ Unreleased
 - Loading animation groups, and so starting the brain, is about 1 s faster. Resource files are indexed once instead of
     being searched for each group.
 - Made the conversion of camera images to JPEG about 60 times faster.
+- Made the encoding of display images about 10 times faster. Animations start sooner when first played.
 - Added off-line animation rendering: pycozmo.anim_renderer turns animation clips into per-frame display,
-    head, lift and backpack light states, and pycozmo_render renders them to MP4 or GIF without a robot.
+    head, lift and backpack light states, and pycozmo_render renders them to MP4 or GIF without a robot
+    (thanks to MarkDrei).
 - Added animation sound: audiokinetic.resolver.EventResolver resolves the WWise events of animation audio keyframes to
     WEM files, and anim_audio.AnimAudioMixer mixes a clip's sounds into one track at the robot's sample rate.
     SoundBankReader now reads containers and parent IDs.

@@ -1,6 +1,7 @@
 import pathlib
 
-from pycozmo.audiokinetic import resolver, soundbank
+from pycozmo.audiokinetic import resolver
+from pycozmo.audiokinetic import soundbank
 
 
 EVENT = 100

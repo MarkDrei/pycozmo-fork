@@ -4,8 +4,12 @@ import pathlib
 import numpy as np
 import pytest
 
-from pycozmo import anim_audio, anim_encoder, audio
-from pycozmo.audiokinetic import resolver, soundbank, wem
+from pycozmo import anim_audio
+from pycozmo import anim_encoder
+from pycozmo import audio
+from pycozmo.audiokinetic import resolver
+from pycozmo.audiokinetic import soundbank
+from pycozmo.audiokinetic import wem
 from tests.audiokinetic.wem_files import ima_block, make_wem
 
 

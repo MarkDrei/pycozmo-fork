@@ -10,13 +10,15 @@ real hardware (examples, `pycozmo_app`, `pycozmo_update`) only works on a machin
 Without a robot: code, unit tests, lint, docs, and the off-line renderer (`pycozmo_render`).
 
 ## Fork state
-Fork master = `upstream/master` + our open upstream PRs + fork-only files (this file, README note, `.gitignore`).
-Sync it by merging `upstream/master` and the PR branches, never by rewriting master (cozmo-simulator pins commits).
-- #93 (`anim-renderer-playback`): `pycozmo/anim_renderer.py` renders clips to per-frame robot states (display, head,
-  lift, lights, body motion, sound triggers); `pycozmo/tools/render.py` (`pycozmo_render`) makes MP4/GIF previews.
-- #94 (`anim-sound`): `pycozmo/audiokinetic/resolver.py` (`EventResolver`) maps WWise event IDs to WEM files,
-  `pycozmo/anim_audio.py` (`AnimAudioMixer`) mixes a clip's sounds at 22,320 Hz. Decoding is native
-  (`audiokinetic.wem`); most sounds need the WWise Vorbis codebooks from `pycozmo_resources download`.
+Fork master = `upstream/master` + our open upstream PRs (none right now) + fork-only files (this file, README
+note, `.gitignore`). Sync it by merging `upstream/master` and the PR branches, never by rewriting master
+(cozmo-simulator pins commits).
+- Merged upstream and used by cozmo-simulator: #93 `pycozmo/anim_renderer.py` + `pycozmo_render`, #94
+  `pycozmo/audiokinetic/resolver.py` (`EventResolver`) + `pycozmo/anim_audio.py` (`AnimAudioMixer`, 22,320 Hz;
+  needs the WWise Vorbis codebooks from `pycozmo_resources download`).
+- Follow-ups zayfod suggested on #94 (separate PRs): parse `probabilities` as any iterable in `anim_encoder` and
+  drop the workaround in `anim_audio._pick_event()`; public `audio.resample()`; per-sound WWise volume from the
+  soundbanks (overlapping sounds clip slightly); sending the track to the robot with the animation.
 - The Cozmo resources (`pycozmo_resources download`) are Anki/DDL property: never commit them or rendered output
   of them.
 
