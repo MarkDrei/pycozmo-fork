@@ -20,5 +20,7 @@ __pycache__/
 
 /examples/*.png
 
+/.vscode/
+
 # Machine-specific Claude Code notes
 /CLAUDE.local.md

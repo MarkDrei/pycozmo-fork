@@ -16,9 +16,12 @@ note, `.gitignore`). Sync it by merging `upstream/master` and the PR branches, n
 - Merged upstream and used by cozmo-simulator: #93 `pycozmo/anim_renderer.py` + `pycozmo_render`, #94
   `pycozmo/audiokinetic/resolver.py` (`EventResolver`) + `pycozmo/anim_audio.py` (`AnimAudioMixer`, 22,320 Hz;
   needs the WWise Vorbis codebooks from `pycozmo_resources download`).
-- Follow-ups zayfod suggested on #94 (separate PRs): parse `probabilities` as any iterable in `anim_encoder` and
-  drop the workaround in `anim_audio._pick_event()`; public `audio.resample()`; per-sound WWise volume from the
-  soundbanks (overlapping sounds clip slightly); sending the track to the robot with the animation.
+- Robot playback with sound is upstream (#149, by zayfod): `Client.load_anims()` creates `anim_audio_mixer`,
+  `play_anim()` mixes per play and sends one `OutputAudio` per frame (`audio.encode_pcm()`).
+- Remaining follow-ups zayfod suggested on #94 (separate PRs): parse `probabilities` as any iterable in
+  `anim_encoder` and drop the workaround in `anim_audio._pick_event()`; public `audio.resample()`; per-sound WWise
+  volume from the soundbanks (overlapping sounds clip slightly).
+- Check `git log upstream/master` before building a follow-up: zayfod often implements them himself within hours.
 - The Cozmo resources (`pycozmo_resources download`) are Anki/DDL property: never commit them or rendered output
   of them.
 
