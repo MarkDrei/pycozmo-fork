@@ -25,10 +25,13 @@ from . import protocol_encoder
 from . import protocol_utils
 from . import lights
 from . import camera
-from . import object
+from . import motion_detector
+from . import vision
+from . import objects
 from . import filter
 from . import anim
 from . import anim_encoder
+from . import anim_audio
 from . import image_encoder
 from . import procedural_face
 from . import activity
@@ -39,7 +42,7 @@ from . import audiokinetic
 from . import expressions
 
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 
 __all__ = [
     "logger",

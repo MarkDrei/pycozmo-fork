@@ -21,6 +21,9 @@ __all__ = [
     "MAX_LIFT_ANGLE",
     "MAX_WHEEL_SPEED",
     "TRACK_WIDTH",
+    "MAX_TURN_SPEED",
+    "RADIUS_STRAIGHT",
+    "RADIUS_TURN_IN_PLACE",
     "FRAME_RATE",
 
     "RobotStatusFlag",
@@ -56,11 +59,22 @@ MAX_WHEEL_SPEED = util.Speed(mmps=200.0)
 #: Track width.
 TRACK_WIDTH = util.Distance(mm=45.0)
 
+#: Maximum turn in place speed (per second). The robot limits higher speeds to it.
+MAX_TURN_SPEED = util.Angle(degrees=300.0)
+
+#: Turning radius for driving straight with DriveArc and AnimBody.
+RADIUS_STRAIGHT = 32767
+
+#: Turning radius for turning in place with DriveArc and AnimBody.
+RADIUS_TURN_IN_PLACE = 0
+
 #: Number of frames per second for animations.
 FRAME_RATE = 30
 
 
 class RobotStatusFlag(object):
+    """ Robot status flags, reported in RobotState.status. """
+
     # Robot status flags.
     IS_MOVING = 0x1
     IS_CARRYING_BLOCK = 0x2
@@ -128,8 +142,9 @@ class LiftPosition(object):
 
     __slots__ = ('_height', )
 
-    def __init__(self, height=None, ratio=None, angle=None):
-        def _count_arg(arg):
+    def __init__(self, height: util.Distance | None = None, ratio: float | None = None,
+                 angle: util.Angle | None = None) -> None:
+        def _count_arg(arg: object) -> int:
             # return 1 if argument is set (not None), 0 otherwise
             return 0 if (arg is None) else 1
         num_provided_args = _count_arg(height) + _count_arg(ratio) + _count_arg(angle)
@@ -149,7 +164,7 @@ class LiftPosition(object):
             height_mm = (math.sin(angle.radians) * LIFT_ARM_LENGTH.mm) + LIFT_PIVOT_HEIGHT.mm
             self._height = util.Distance(mm=height_mm)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<%s height=%s ratio=%s angle=%s>" % (self.__class__.__name__, self._height, self.ratio, self.angle)
 
     @property

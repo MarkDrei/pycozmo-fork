@@ -37,7 +37,7 @@ class BaseWindow(object):
         if self.max_seq % self.size != 0:
             raise ValueError("The maximum sequence number must be a multiple of the window size must.")
         # Window data
-        self.window = [None for _ in range(self.size)]
+        self.window: list[Any] = [None for _ in range(self.size)]
 
     def is_valid_seq(self, seq: int) -> bool:
         """ Check whether a sequence number is valid for the window. """
@@ -167,7 +167,7 @@ class SendWindow(BaseWindow):
             seq = (seq + 1) % self.max_seq
         return res
 
-    def reset(self):
+    def reset(self) -> None:
         """ Reset the window. """
         super().reset()
         self.next_seq = 0

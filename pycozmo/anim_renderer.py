@@ -11,14 +11,11 @@ sequences) are played back frame by frame, and head and lift keyframes move line
 
 """
 
-from __future__ import annotations
-
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from functools import lru_cache
 import os
 import pathlib
-import random
-from typing import TYPE_CHECKING
 
 from PIL import Image
 import numpy as np
@@ -27,16 +24,12 @@ from . import anim_encoder
 from . import procedural_face
 from . import robot
 
-if TYPE_CHECKING:
-    from .audiokinetic.resolver import EventResolver
-
 
 __all__ = [
     "RenderState",
     "ClipRenderer",
 
     "clip_duration_ms",
-    "render_audio",
     "render_face_params",
     "to_display",
 ]
@@ -67,24 +60,15 @@ class RenderState:
     audio: bool = False
 
 
-def _face_params(kf: anim_encoder.AnimProceduralFace) -> np.ndarray:
-    return np.array([kf.center_x, kf.center_y, kf.scale_x, kf.scale_y, kf.angle] + kf.left_eye + kf.right_eye,
-                    dtype=np.float64)
+@lru_cache(maxsize=4096)
+def render_face_params(params: tuple[float, ...]) -> Image.Image:
+    """ Render 43 procedural face parameters to a 128x64 mode "1" image (cached; do not modify the result). """
+    return procedural_face.ProceduralFace(list(params)).render()
 
 
-_face_cache: dict[bytes, Image.Image] = {}
-
-
-def render_face_params(params: np.ndarray) -> Image.Image:
-    """ Render 43 procedural face parameters to a 128x64 mode "1" image (cached). """
-    key = np.round(params, 4).tobytes()
-    im = _face_cache.get(key)
-    if im is None:
-        if len(_face_cache) > 20000:
-            _face_cache.clear()
-        im = procedural_face.ProceduralFace([float(p) for p in params]).render()
-        _face_cache[key] = im
-    return im
+def _render_face(params: np.ndarray) -> Image.Image:
+    # Rounding lets nearly equal interpolated faces share a cache entry.
+    return render_face_params(tuple(float(p) for p in np.round(params, 4)))
 
 
 def to_display(face: Image.Image) -> Image.Image:
@@ -141,9 +125,10 @@ class ClipRenderer:
         faces = sorted((kf for kf in kfs if isinstance(kf, anim_encoder.AnimProceduralFace)),
                        key=lambda kf: kf.trigger_time_ms)
         self.face_times = [kf.trigger_time_ms for kf in faces]
-        self.face_params = [_face_params(kf) for kf in faces]
-        self.sprites = [(kf.trigger_time_ms, self._load_sprites(kf.anim_name))
-                        for kf in kfs if isinstance(kf, anim_encoder.AnimFaceAnimation)]
+        self.face_params = [np.array(kf.face_params(), dtype=np.float64) for kf in faces]
+        self.sprites = sorted(((kf.trigger_time_ms, self._load_sprites(kf.anim_name))
+                               for kf in kfs if isinstance(kf, anim_encoder.AnimFaceAnimation)),
+                              key=lambda item: item[0])
         self.head = _Track([(kf.trigger_time_ms, kf.duration_ms, kf.angle_deg)
                             for kf in kfs if isinstance(kf, anim_encoder.AnimHeadAngle)], DEFAULT_HEAD_ANGLE_DEG)
         self.lift = _Track([(kf.trigger_time_ms, kf.duration_ms, kf.height_mm)
@@ -171,16 +156,22 @@ class ClipRenderer:
         return self.duration_ms * robot.FRAME_RATE // 1000 + 1
 
     def face_at(self, t: float) -> Image.Image:
-        """ Face image at time t (ms). Sprite sequences take precedence over procedural faces. """
-        for start, sprites in self.sprites:
+        """
+        Face image at time t (ms). A playing sprite sequence takes precedence over procedural faces. After a
+        sprite sequence, its last image stays until the next procedural face keyframe.
+        """
+        # Index of the last procedural face keyframe at or before t.
+        i = int(np.searchsorted(self.face_times, t, side="right")) - 1
+        for start, sprites in reversed(self.sprites):
+            if not sprites or t < start:
+                continue
             idx = int((t - start) / FRAME_MS)
-            if sprites and 0 <= idx < len(sprites):
-                return sprites[idx]
+            if idx < len(sprites) or i < 0 or self.face_times[i] < start + (len(sprites) - 1) * FRAME_MS:
+                return sprites[min(idx, len(sprites) - 1)]
+            break
 
         if not self.face_times:
-            return render_face_params(np.array(procedural_face.ProceduralFace().params))
-        # Index of the last keyframe at or before t.
-        i = int(np.searchsorted(self.face_times, t, side="right")) - 1
+            return _render_face(np.array(procedural_face.ProceduralFace().params))
         if i < 0:
             params = self.face_params[0]
         elif i >= len(self.face_times) - 1 or not self.interpolate:
@@ -189,7 +180,7 @@ class ClipRenderer:
             t0, t1 = self.face_times[i], self.face_times[i + 1]
             x = (t - t0) / (t1 - t0) if t1 > t0 else 1.0
             params = self.face_params[i] + x * (self.face_params[i + 1] - self.face_params[i])
-        return render_face_params(params)
+        return _render_face(params)
 
     def state_at(self, t: float) -> RenderState:
         backpack = [(0, 0, 0)] * 5
@@ -214,59 +205,3 @@ class ClipRenderer:
     def __iter__(self) -> Iterator[RenderState]:
         for frame in range(self.num_frames):
             yield self.state_at(frame * FRAME_MS)
-
-
-_wem_cache: dict[int, tuple[np.ndarray, int] | None] = {}
-
-
-def render_audio(clip: anim_encoder.AnimClip,
-                 resolver: EventResolver,
-                 decode: Callable[[bytes], tuple[np.ndarray, int]],
-                 sample_rate: int = 22050,
-                 seed: int = 0) -> np.ndarray:
-    """
-    Mix the sounds that a clip's audio keyframes trigger into a mono float32 track that starts at clip time 0.
-
-    Events are picked by their keyframe probabilities and container alternatives at random (seeded), like
-    Cozmo does. decode turns WEM data into samples and a sample rate, e.g. audiokinetic.resolver.decode_wem.
-    """
-    rng = random.Random(f"{clip.name}:{seed}")
-    track = np.zeros(int(clip_duration_ms(clip) * sample_rate / 1000) + 1, dtype=np.float32)
-    for kf in clip.keyframes:
-        if not isinstance(kf, anim_encoder.AnimRobotAudio) or not kf.audio_event_ids:
-            continue
-        # Pick an event: probabilities belong to the event IDs; a remainder below 1.0 means silence.
-        probs = [float(p) for p in kf.probabilities if isinstance(p, (int, float))]
-        probs += [1.0] * (len(kf.audio_event_ids) - len(probs))
-        x = rng.random() * max(1.0, sum(probs[:len(kf.audio_event_ids)]))
-        event_id = None
-        for eid, p in zip(kf.audio_event_ids, probs):
-            if x < p:
-                event_id = eid
-                break
-            x -= p
-        if event_id is None:
-            continue
-        options = resolver.resolve(event_id)
-        if not options:
-            continue
-        start = int(kf.trigger_time_ms * sample_rate / 1000)
-        for source in rng.choice(options):
-            if source.file_id not in _wem_cache:
-                try:
-                    _wem_cache[source.file_id] = decode(source.read())
-                except Exception:   # noqa: E722 - undecodable sources stay silent
-                    _wem_cache[source.file_id] = None
-            decoded = _wem_cache[source.file_id]
-            if decoded is None:
-                continue
-            samples, rate = decoded
-            if rate != sample_rate:
-                n = int(len(samples) * sample_rate / rate)
-                samples = np.interp(np.linspace(0, len(samples) - 1, n), np.arange(len(samples)),
-                                    samples).astype(np.float32)
-            end = start + len(samples)
-            if end > len(track):
-                track = np.concatenate([track, np.zeros(end - len(track), dtype=np.float32)])
-            track[start:end] += samples * kf.volume
-    return track

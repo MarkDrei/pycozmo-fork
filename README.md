@@ -2,19 +2,18 @@
 PyCozmo
 =======
 
-> **About this fork:** this is a fork of [zayfod/pycozmo](https://github.com/zayfod/pycozmo) with additions that are
-> meant to be offered upstream:
+> **About this fork:** this is [zayfod/pycozmo](https://github.com/zayfod/pycozmo) plus additions that are offered
+> upstream and not merged yet:
 >
-> - fixes for procedural face rendering crashes on stock animations (negative lid bend, very narrow eyes),
-> - smoother on-robot animation playback: procedural faces interpolated at 30 fps and correct keyframe timing,
-> - an off-line animation renderer (`pycozmo.anim_renderer`) and `tools/pycozmo_render.py` for MP4/GIF previews,
-> - animation sound: Wwise event resolution (`pycozmo.audiokinetic.resolver`), decoded with
->   [vgmstream](https://github.com/vgmstream/vgmstream).
+> - an off-line animation renderer (`pycozmo.anim_renderer`) and `pycozmo_render` for MP4/GIF previews
+>   ([#93](https://github.com/zayfod/pycozmo/pull/93)),
+> - animation sound: WWise event resolution (`pycozmo.audiokinetic.resolver`) and clip audio mixing
+>   (`pycozmo.anim_audio`) ([#94](https://github.com/zayfod/pycozmo/pull/94)).
 >
 > A browser-based simulator built on these lives in
 > [MarkDrei/cozmo-simulator](https://github.com/MarkDrei/cozmo-simulator).
 > The Cozmo animation and sound resources are not part of this repository; they are Anki/DDL property and are
-> downloaded from an archive of the original app with `pycozmo_resources.py download`.
+> downloaded from an archive of the original app with `pycozmo_resources download`.
 
 `PyCozmo` is a pure-Python communication library, alternative SDK, and application for the
 [Cozmo robot](https://www.digitaldreamlabs.com/pages/cozmo) . It allows controlling a Cozmo robot directly, without
@@ -90,7 +89,7 @@ Actuators:
 
 On-board functions (see [docs/functions.md](docs/functions.md) for details:
 - [x] Wi-Fi AP
-- [x] Bluetooth LE
+- [x] Cube and charging platform radio
 - [x] Localization
 - [x] Path tracking
 - [x] NV RAM storage
@@ -101,14 +100,14 @@ Off-board functions (see [docs/offboard_functions.md](docs/offboard_functions.md
 - [x] Cozmo animations from FlatBuffers .bin files
 - [ ] Personality engine - work in progress
 - [ ] Cozmo behaviors - work in progress
-- [ ] Motion detection
+- [x] Motion detection
 - [ ] Object (cube and platform) detection
 - [ ] Cube marker recognition
 - [ ] Face detection
 - [ ] Face recognition
 - [ ] Facial expression estimation
 - [ ] Pet detection
-- [ ] Camera calibration
+- [x] Camera calibration
 - [ ] Navigation map building
 - [ ] Text-to-speech
 - [ ] Songs
@@ -127,19 +126,22 @@ If you have ideas for other functionality [share them via GitHub](https://github
 Tools
 -----
 
-- [pycozmo_app.py](tools/pycozmo_app.py) - an alternative Cozmo application, implementing off-board functions
+The tools are installed as commands with PyCozmo.
+
+- [pycozmo_app](pycozmo/tools/app.py) - an alternative Cozmo application, implementing off-board functions
     ([video](https://youtu.be/gMEc6RzIm-E)).
-- [pycozmo_dump.py](tools/pycozmo_dump.py) - a command-line application that can read and annotate Cozmo communication
+- [pycozmo_dump](pycozmo/tools/dump.py) - a command-line application that can read and annotate Cozmo communication
     from [pcap files](https://en.wikipedia.org/wiki/Pcap) or capture it live using
     [pypcap](https://github.com/pynetwork/pypcap).
-- [pycozmo_replay.py](tools/pycozmo_replay.py) - a basic command-line application that can replay .pcap files back to
+- [pycozmo_replay](pycozmo/tools/replay.py) - a basic command-line application that can replay .pcap files back to
     Cozmo.
-- [pycozmo_anim.py](tools/pycozmo_anim.py) - a tool for examining and manipulating animation files.
-- [pycozmo_update.py](tools/pycozmo_update.py) - a tool for over-the-air (OTA) updates of Cozmo's firmware.
-- [pycozmo_protocol_generator.py](tools/pycozmo_protocol_generator.py) - a tool for generating Cozmo protocol encoder
-    code.
+- [pycozmo_anim](pycozmo/tools/anim.py) - a tool for examining and manipulating animation files.
+- [pycozmo_render](pycozmo/tools/render.py) - renders animations to MP4 or GIF without a robot (needs ffmpeg).
+- [pycozmo_update](pycozmo/tools/update.py) - a tool for over-the-air (OTA) updates of Cozmo's firmware.
+- [protocol_generator](pycozmo/tools/protocol_generator.py) - a development tool for generating Cozmo protocol encoder
+    code, run with `python -m pycozmo.tools.protocol_generator`. It is not installed as a command.
 
-**Note**: PyCozmo and `pycozmo_protocol_generator.py` in particular could be used as a base for creating a Cozmo protocol
+**Note**: PyCozmo and its protocol generator in particular could be used as a base for creating a Cozmo protocol
 encoder code generator for languages other than Python (C/C++, Java, etc.).
  
 
@@ -163,6 +165,7 @@ Advanced:
 - [rc.py](examples/rc.py) - turns Cozmo into an RC tank that can be driven with an XBox 360 Wireless controller or 
     Logitech Gamepad F310
 - [video.py](examples/video.py) - demonstrates visualizing video captured from the camera back on display
+- [motion.py](examples/motion.py) - demonstrates camera motion detection: Cozmo's eyes look toward motion
 - [cube_lights.py](examples/cube_lights.py) - demonstrates cube connection and LED control
 - [cube_light_animation.py](examples/cube_light_animation.py) - demonstrates cube LED animation control
 - [charger_lights.py](examples/charger_lights.py) - demonstrates Cozmo charging platform LED control
@@ -178,12 +181,21 @@ Advanced:
 PyCozmo In The Wild
 -------------------
 
-- [Expressive Eyes](https://git.brl.ac.uk/ca2-chambers/expressive-eyes) - rendering various facial expressions using
+- [Expressive Eyes](https://github.com/CatherineChambers/Expressive-Eyes) - rendering various facial expressions using
     PyCozmo's procedural_face module
 - an [application](https://github.com/paulbaumgarten/paulbaumgarten/blob/6d9025ec715e0b5f133ce9b7e39e74a5389c5334/myp/cozmo/assets/02-camera.py)
     that recognizes [ArUco markers](https://docs.opencv.org/master/d5/dae/tutorial_aruco_detection.html), using OpenCV
 - a [ROS2 driver](https://github.com/solosito/cozmo_ros2_ws/)
 - another [ROS2 driver](https://github.com/brean/cozmo_ros)
+- [sim-to-real reinforcement learning](https://github.com/kapoorkrish/cozmo-rl), with policies trained in simulation
+    and run on Cozmo
+- [SmartCozmo](https://github.com/sun4git/SmartCozmo) - an LLM brain with voice chat
+- [cozmo-oss](https://github.com/qaemu/cozmo-oss) - a GPT voice assistant on a Raspberry Pi
+- [cozmo-direct-control](https://github.com/3D-aslan/cozmo-direct-control) - direct control with LLM voice chat
+- [cozmo-companion](https://github.com/vicorio27/cozmo-companion) - controls Cozmo without the official app
+- a Cozmo [controller](https://github.com/feagi/embodiment-controllers) for the FEAGI framework
+- [sobotify](https://github.com/hhuebert/sobotify) - a framework for turning robots into social robots, with Cozmo
+    support
 
 
 Connecting to Cozmo over Wi-Fi
@@ -236,7 +248,7 @@ Using pip:
 ```
 pip install pycozmo
 
-pycozmo_resources.py download
+pycozmo_resources download
 ```
 
 From source:
@@ -246,7 +258,7 @@ git clone https://github.com/zayfod/pycozmo.git
 cd pycozmo
 pip install .
 
-pycozmo_resources.py download
+pycozmo_resources download
 ```
 
 From source, for development (requires pip 25.1 or newer):
@@ -256,13 +268,13 @@ git clone git@github.com:zayfod/pycozmo.git
 cd pycozmo
 pip install -e . --group dev
 
-pycozmo_resources.py download
+pycozmo_resources download
 ```
 
 Running the tests and linters:
 
 ```
-flake8
+ruff check
 mypy
 pytest
 ```

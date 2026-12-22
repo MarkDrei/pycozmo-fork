@@ -5,6 +5,7 @@ Cozmo image run-length encoding and decoding.
 """
 
 import sys
+from collections.abc import Sequence
 from io import StringIO
 from typing import cast
 
@@ -22,6 +23,7 @@ __all__ = [
 
 
 def render(image: bytes) -> None:
+    """ Print a 128x32 image, one byte per pixel, with coordinates. """
     for y in range(32):
         sys.stdout.write("{:3d}".format(y))
         for x in range(128):
@@ -31,7 +33,8 @@ def render(image: bytes) -> None:
         sys.stdout.write("\n")
 
 
-def image_to_str(image):
+def image_to_str(image: Sequence[int]) -> str:
+    """ Format a 128x32 image, one byte per pixel, as text. """
     s = StringIO()
     for y in range(32):
         for x in range(128):
@@ -44,6 +47,7 @@ def image_to_str(image):
 
 
 def str_to_image(sim: str) -> Image.Image:
+    """ Parse a 128x32 image from text, as written by image_to_str(). """
     s = StringIO(sim)
     im = Image.new("1", (128, 32), color=0)
     px = im.load()
@@ -62,6 +66,7 @@ def str_to_image(sim: str) -> Image.Image:
 
 
 class ImageDecoder(object):
+    """ Decoder for run-length encoded 128x32 display images. """
 
     def __init__(self, buffer: bytes | bytearray) -> None:
         self.buffer = buffer
@@ -72,7 +77,7 @@ class ImageDecoder(object):
         self.repeat_column_shift = False
         self.debug = False
 
-    def _draw(self, x, y, color=1):
+    def _draw(self, x: int, y: int, color: int = 1) -> None:
         assert 0 <= x < 128
         assert 0 <= y < 32
         assert 0 <= color < 256
@@ -156,6 +161,7 @@ class ImageDecoder(object):
             self.last_draw = False
 
     def decode(self) -> bytearray:
+        """ Decode the image to 128x32 bytes, one per pixel. """
         for i, b in enumerate(self.buffer):
             if self.debug:
                 sys.stdout.write("{}: ".format(i))
@@ -164,6 +170,7 @@ class ImageDecoder(object):
 
 
 class ImageEncoder(object):
+    """ Encoder for 128x32 black and white display images, using run-length encoding. """
 
     def __init__(self, im: Image.Image):
         if im.size[0] != 128 or im.size[1] != 32:
@@ -257,6 +264,7 @@ class ImageEncoder(object):
             self.repeat_cols = 0
 
     def encode(self) -> bytearray:
+        """ Encode the image. """
         while self.x < 128 and self.y < 32:
             # Binary images have integer pixel values.
             color = cast(int, self.px[self.x, self.y])

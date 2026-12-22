@@ -4,10 +4,11 @@ Utility classes and functions.
 
 """
 
+import math
 import os
 import pathlib
-import math
 import time
+from collections.abc import Iterator
 
 from . import exception
 
@@ -55,52 +56,53 @@ class Angle:
 
         if degrees is not None:
             radians = degrees * math.pi / 180
-        self._radians = float(radians)  # type: ignore
+        assert radians is not None
+        self._radians = float(radians)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<%s %.2f radians (%.2f degrees)>" % (self.__class__.__name__, self.radians, self.degrees)
 
-    def __add__(self, other):
+    def __add__(self, other: object) -> "Angle":
         if not isinstance(other, Angle):
             raise TypeError("Unsupported type for + expected Angle")
         return Angle(radians=self.radians + other.radians)
 
-    def __sub__(self, other):
+    def __sub__(self, other: object) -> "Angle":
         if not isinstance(other, Angle):
             raise TypeError("Unsupported type for - expected Angle")
         return Angle(radians=self.radians - other.radians)
 
-    def __mul__(self, other):
+    def __mul__(self, other: object) -> "Angle":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported type for * expected number")
         return Angle(radians=self.radians * other)
 
-    def __truediv__(self, other):
+    def __truediv__(self, other: object) -> "Angle":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported type for / expected number")
         return Angle(radians=self.radians / other)
 
-    def _cmp_int(self, other):
+    def _cmp_int(self, other: object) -> float:
         if not isinstance(other, Angle):
             raise TypeError("Unsupported type for comparison expected Angle")
         return self.radians - other.radians
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return self._cmp_int(other) == 0
 
-    def __ne__(self, other):
+    def __ne__(self, other: object) -> bool:
         return self._cmp_int(other) != 0
 
-    def __gt__(self, other):
+    def __gt__(self, other: object) -> bool:
         return self._cmp_int(other) > 0
 
-    def __lt__(self, other):
+    def __lt__(self, other: object) -> bool:
         return self._cmp_int(other) < 0
 
-    def __ge__(self, other):
+    def __ge__(self, other: object) -> bool:
         return self._cmp_int(other) >= 0
 
-    def __le__(self, other):
+    def __le__(self, other: object) -> bool:
         return self._cmp_int(other) <= 0
 
     @property
@@ -114,7 +116,7 @@ class Angle:
         return self._radians / math.pi * 180
 
     @property
-    def abs_value(self):
+    def abs_value(self) -> "Angle":
         """:class:`cozmo.util.Angle`: The absolute value of the angle.
 
         If the Angle is positive then it returns a copy of this Angle, otherwise it returns -Angle.
@@ -145,27 +147,28 @@ class Distance:
 
         if inches is not None:
             mm = inches * 25.4
-        self._mm = mm   # type: float   # type: ignore
+        assert mm is not None
+        self._mm: float = mm
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<%s %.2f mm (%.2f inches)>" % (self.__class__.__name__, self.mm, self.inches)
 
-    def __add__(self, other):
+    def __add__(self, other: object) -> "Distance":
         if not isinstance(other, Distance):
             raise TypeError("Unsupported operand for + expected Distance")
         return Distance(mm=self.mm + other.mm)
 
-    def __sub__(self, other):
+    def __sub__(self, other: object) -> "Distance":
         if not isinstance(other, Distance):
             raise TypeError("Unsupported operand for - expected Distance")
         return Distance(mm=self.mm - other.mm)
 
-    def __mul__(self, other):
+    def __mul__(self, other: object) -> "Distance":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported operand for * expected number")
         return Distance(mm=self.mm * other)
 
-    def __truediv__(self, other):
+    def __truediv__(self, other: object) -> "Distance":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported operand for / expected number")
         return Distance(mm=self.mm / other)
@@ -194,25 +197,25 @@ class Speed:
     def __init__(self, mmps: float):
         self._mmps = mmps
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<%s %.2f mmps>" % (self.__class__.__name__, self.mmps)
 
-    def __add__(self, other):
+    def __add__(self, other: object) -> "Speed":
         if not isinstance(other, Speed):
             raise TypeError("Unsupported operand for + expected Speed")
         return Speed(mmps=self.mmps + other.mmps)
 
-    def __sub__(self, other):
+    def __sub__(self, other: object) -> "Speed":
         if not isinstance(other, Speed):
             raise TypeError("Unsupported operand for - expected Speed")
         return Speed(mmps=self.mmps - other.mmps)
 
-    def __mul__(self, other):
+    def __mul__(self, other: object) -> "Speed":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported operand for * expected number")
         return Speed(mmps=self.mmps * other)
 
-    def __truediv__(self, other):
+    def __truediv__(self, other: object) -> "Speed":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported operand for / expected number")
         return Speed(mmps=self.mmps / other)
@@ -264,25 +267,25 @@ class Vector2:
         """ The X, Y elements of the Vector2 (x,y). """
         return self._x, self._y
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<%s x: %.2f y: %.2f>" % (self.__class__.__name__, self.x, self.y)
 
-    def __add__(self, other):
+    def __add__(self, other: object) -> "Vector2":
         if not isinstance(other, Vector2):
             raise TypeError("Unsupported operand for + expected Vector2")
         return Vector2(self.x + other.x, self.y + other.y)
 
-    def __sub__(self, other):
+    def __sub__(self, other: object) -> "Vector2":
         if not isinstance(other, Vector2):
             raise TypeError("Unsupported operand for - expected Vector2")
         return Vector2(self.x - other.x, self.y - other.y)
 
-    def __mul__(self, other):
+    def __mul__(self, other: object) -> "Vector2":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported operand for * expected number")
         return Vector2(self.x * other, self.y * other)
 
-    def __truediv__(self, other):
+    def __truediv__(self, other: object) -> "Vector2":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported operand for / expected number")
         return Vector2(self.x / other, self.y / other)
@@ -305,7 +308,7 @@ class Vector3:
         self._y = y
         self._z = z
 
-    def set_to(self, rhs):
+    def set_to(self, rhs: "Vector3") -> None:
         """
         Copy the x, y and z components of the given vector.
 
@@ -337,25 +340,25 @@ class Vector3:
         """ The X, Y, Z elements of the Vector3 (x,y,z). """
         return self._x, self._y, self._z
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<%s x: %.2f y: %.2f z: %.2f>" % (self.__class__.__name__, self.x, self.y, self.z)
 
-    def __add__(self, other):
+    def __add__(self, other: object) -> "Vector3":
         if not isinstance(other, Vector3):
             raise TypeError("Unsupported operand for + expected Vector3")
         return Vector3(self.x + other.x, self.y + other.y, self.z + other.z)
 
-    def __sub__(self, other):
+    def __sub__(self, other: object) -> "Vector3":
         if not isinstance(other, Vector3):
             raise TypeError("Unsupported operand for - expected Vector3")
         return Vector3(self.x - other.x, self.y - other.y, self.z - other.z)
 
-    def __mul__(self, other):
+    def __mul__(self, other: object) -> "Vector3":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported operand for * expected number")
         return Vector3(self.x * other, self.y * other, self.z * other)
 
-    def __truediv__(self, other):
+    def __truediv__(self, other: object) -> "Vector3":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported operand for / expected number")
         return Vector3(self.x / other, self.y / other, self.z / other)
@@ -391,10 +394,10 @@ class Matrix44:
                  'm03', 'm13', 'm23', 'm33')
 
     def __init__(self,
-                 m00, m10, m20, m30,
-                 m01, m11, m21, m31,
-                 m02, m12, m22, m32,
-                 m03, m13, m23, m33):
+                 m00: float, m10: float, m20: float, m30: float,
+                 m01: float, m11: float, m21: float, m31: float,
+                 m02: float, m12: float, m22: float, m32: float,
+                 m03: float, m13: float, m23: float, m33: float) -> None:
         self.m00 = m00
         self.m10 = m10
         self.m20 = m20
@@ -415,13 +418,13 @@ class Matrix44:
         self.m23 = m23
         self.m33 = m33
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return ("<%s: "
                 "%.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f "
                 "%.1f %.1f %.1f %.1f %.1f %.1f %.1f %.1f>" % (self.__class__.__name__, *self.in_row_order))
 
     @property
-    def tabulated_string(self):
+    def tabulated_string(self) -> str:
         """str: A multi-line string formatted with tabs to show the matrix contents."""
         return ("%.1f\t%.1f\t%.1f\t%.1f\n"
                 "%.1f\t%.1f\t%.1f\t%.1f\n"
@@ -540,12 +543,13 @@ class Quaternion:
                 raise TypeError("Unsupported type for angle_z expected Angle")
             q0, q1, q2, q3 = angle_z_to_quaternion(angle_z)
 
-        self._q0 = q0   # type: float   # type: ignore
-        self._q1 = q1   # type: float   # type: ignore
-        self._q2 = q2   # type: float   # type: ignore
-        self._q3 = q3   # type: float   # type: ignore
+        assert q0 is not None and q1 is not None and q2 is not None and q3 is not None
+        self._q0: float = q0
+        self._q1: float = q1
+        self._q2: float = q2
+        self._q3: float = q3
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return ("<%s q0: %.2f q1: %.2f q2: %.2f q3: %.2f (angle_z: %s)>" %
                 (self.__class__.__name__, self.q0, self.q1, self.q2, self.q3, self.angle_z))
 
@@ -589,25 +593,25 @@ class Quaternion:
                         0.0, 0.0, 0.0, 1.0)
 
     # These are only for angle_z because quaternion addition/subtraction is not relevant here
-    def __add__(self, other):
+    def __add__(self, other: object) -> "Quaternion":
         if not isinstance(other, Quaternion):
             raise TypeError("Unsupported operand for + expected Quaternion")
         angle_z = self.angle_z + other.angle_z
         return Quaternion(angle_z=angle_z)
 
-    def __sub__(self, other):
+    def __sub__(self, other: object) -> "Quaternion":
         if not isinstance(other, Quaternion):
             raise TypeError("Unsupported operand for - expected Quaternion")
         angle_z = self.angle_z - other.angle_z
         return Quaternion(angle_z=angle_z)
 
-    def __mul__(self, other):
+    def __mul__(self, other: object) -> "Quaternion":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported operand for * expected number")
         angle_z = self.angle_z * other
         return Quaternion(angle_z=angle_z)
 
-    def __truediv__(self, other):
+    def __truediv__(self, other: object) -> "Quaternion":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported operand for / expected number")
         angle_z = self.angle_z / other
@@ -615,26 +619,32 @@ class Quaternion:
 
     @property
     def q0(self) -> float:
+        """ The q0 (w) component. """
         return self._q0
 
     @property
     def q1(self) -> float:
+        """ The q1 (x) component. """
         return self._q1
 
     @property
     def q2(self) -> float:
+        """ The q2 (y) component. """
         return self._q2
 
     @property
     def q3(self) -> float:
+        """ The q3 (z) component. """
         return self._q3
 
     @property
     def q0_q1_q2_q3(self) -> tuple[float, float, float, float]:
+        """ The q0, q1, q2 and q3 components. """
         return self._q0, self._q1, self._q2, self._q3
 
     @property
     def angle_z(self) -> Angle:
+        """ The rotation around the z axis. """
         radians = math.atan2(2 * (self.q1 * self.q2 + self.q0 * self.q3),
                              1 - 2 * (self.q2 ** 2 + self.q3 ** 2))
         return Angle(radians=radians)
@@ -693,50 +703,38 @@ class Pose:
         self._origin_id = origin_id
         self._is_accurate = is_accurate
 
-    @classmethod
-    def _create_from_clad(cls, pose):
-        return cls(pose.x, pose.y, pose.z,
-                   q0=pose.q0, q1=pose.q1, q2=pose.q2, q3=pose.q3,
-                   origin_id=pose.originID)
-
-    @classmethod
-    def _create_default(cls):
-        return cls(0.0, 0.0, 0.0,
-                   q0=1.0, q1=0.0, q2=0.0, q3=0.0,
-                   origin_id=-1)
-
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "<%s %s %s origin_id=%d>" % (self.__class__.__name__, self.position, self.rotation, self.origin_id)
 
-    def __add__(self, other):
+    def __add__(self, other: object) -> "Pose":
         if not isinstance(other, Pose):
             raise TypeError("Unsupported operand for + expected Pose")
         pos = self.position + other.position
         rot = self.rotation + other.rotation
         return Pose(pos.x, pos.y, pos.z, rot.q0, rot.q1, rot.q2, rot.q3)
 
-    def __sub__(self, other):
+    def __sub__(self, other: object) -> "Pose":
         if not isinstance(other, Pose):
             raise TypeError("Unsupported operand for - expected Pose")
         pos = self.position - other.position
         rot = self.rotation - other.rotation
         return Pose(pos.x, pos.y, pos.z, rot.q0, rot.q1, rot.q2, rot.q3)
 
-    def __mul__(self, other):
+    def __mul__(self, other: object) -> "Pose":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported operand for * expected number")
         pos = self.position * other
         rot = self.rotation * other
         return Pose(pos.x, pos.y, pos.z, rot.q0, rot.q1, rot.q2, rot.q3)
 
-    def __truediv__(self, other):
+    def __truediv__(self, other: object) -> "Pose":
         if not isinstance(other, (int, float)):
             raise TypeError("Unsupported operand for / expected number")
         pos = self.position / other
         rot = self.rotation / other
         return Pose(pos.x, pos.y, pos.z, rot.q0, rot.q1, rot.q2, rot.q3)
 
-    def define_pose_relative_this(self, new_pose):
+    def define_pose_relative_this(self, new_pose: object) -> "Pose":
         """
         Creates a new pose such that new_pose's origin is now at the location of this pose.
         """
@@ -792,7 +790,7 @@ class Pose:
         """
         return self._rotation
 
-    def to_matrix(self):
+    def to_matrix(self) -> Matrix44:
         """
         Convert the Pose to a Matrix44.
         """
@@ -827,16 +825,19 @@ class Pose:
 
 
 def hex_dump(data: bytes | bytearray) -> str:
+    """ Format bytes as colon-separated hexadecimal values. """
     res = ":".join("{:02x}".format(b) for b in data)
     return res
 
 
 def hex_load(data: str) -> bytearray:
+    """ Parse colon-separated hexadecimal values, as written by hex_dump(). """
     res = bytearray.fromhex(data.replace(":", ""))
     return res
 
 
-def frange(start, stop, step):
+def frange(start: float, stop: float, step: float) -> Iterator[float]:
+    """ Like range(), but for floats. """
     x = start
     while x < stop:
         yield x
@@ -857,12 +858,18 @@ def get_cozmo_asset_dir() -> pathlib.Path:
     return path
 
 
+def get_wwise_codebooks_path() -> pathlib.Path:
+    """ Get the path of the WWise Vorbis codebook library. """
+    path = get_cozmo_asset_dir() / "wwise" / "packed_codebooks_aoTuV_603.bin"
+    return path
+
+
 def check_assets() -> None:
     """ Check whether Cozmo assets are available. """
     asset_dir = get_cozmo_asset_dir()
     if not os.path.exists(asset_dir / "resources.txt"):
         raise exception.ResourcesNotFound(
-            f"Resources not found in {asset_dir} . Try running 'pycozmo_resources.py download'.")
+            f"Resources not found in {asset_dir} . Try running 'pycozmo_resources download'.")
 
 
 def get_cozmo_anim_dir() -> pathlib.Path:

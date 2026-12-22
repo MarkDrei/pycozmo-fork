@@ -6,6 +6,8 @@ Brain class - high level behavior and emotion engine.
 
 from threading import Thread
 from queue import Queue, Empty
+from typing import Any
+import os
 import time
 
 from PIL import Image
@@ -14,6 +16,9 @@ from .logger import logger, logger_reaction, logger_behavior
 from . import client
 from . import event
 from . import emotions
+from . import json_loader
+from . import motion_detector
+from . import vision
 from . import behavior
 from . import activity
 from . import util
@@ -23,6 +28,20 @@ from . import robot
 __all__ = [
     "Brain"
 ]
+
+
+#: Behavior that pounces on motion.
+POUNCE_BEHAVIOR_ID = "PounceOnMotion_Socialize"
+#: Seconds after a behavior ends before pouncing on motion again.
+POUNCE_COOLDOWN = 30.0
+#: Smallest fraction of the image that has to move to pounce on it.
+POUNCE_MIN_AREA = 0.01
+#: Seconds between turns toward motion at the edges of the camera image.
+TURN_INTERVAL = 3.0
+#: Seconds between emotion updates.
+HEARTBEAT_INTERVAL = 1.0
+#: Seconds between hiccups.
+HICCUP_INTERVAL = 60.0
 
 
 class Brain:
@@ -45,6 +64,8 @@ class Brain:
         self.emotion_types = emotions.load_emotion_types(resource_dir)
         self.emotion_events = emotions.load_emotion_events(resource_dir)
         self.cli.load_anims()
+        self.vision_config: dict[str, Any] = json_loader.load_json_file(
+            os.path.join(resource_dir, "cozmo_resources", "config", "engine", "vision_config.json"))
         logger.info("Loaded resources in {:.02f} s.".format(time.perf_counter() - start_time))
 
         self.cli.add_handler(event.EvtBehaviorDone, self.on_behavior_done)
@@ -53,47 +74,62 @@ class Brain:
         self.cli.add_handler(event.EvtRobotPickedUpChange, self.on_robot_picked_up_change)
         self.cli.add_handler(event.EvtRobotFallingChange, self.on_robot_falling_change)
         self.cli.add_handler(event.EvtRobotOnChargerChange, self.on_robot_on_charger_change)
+        self.cli.add_handler(event.EvtMotionDetected, self.on_motion_detected)
+        self.cli.add_handler(event.EvtPeripheralMotion, self.on_peripheral_motion)
         # TODO: ...
 
-        # Reaction trigger queue
-        self.reaction_queue: Queue[str] = Queue()
+        # Reaction trigger queue. None wakes up the reaction thread to stop it.
+        self.reaction_queue: Queue[str | None] = Queue()
 
         self.stop_flag = False
         self.reaction_thread = Thread(daemon=True, name="ReactionThread", target=self.reaction_thread_run)
-        self.heartbeat_thread = Thread(daemon=True, name="HeartbeatThread", target=self.heartbeat_thread_run)
+        self.next_hiccup_time = 0.0
 
         # Current activity
         self.activity = self.activities["Freeplay"]
         # Current behavior
         self.behavior: behavior.Behavior | None = None
+        self.behavior_end_time = 0.0
+        self.last_turn_time = 0.0
 
     def start(self) -> None:
+        """ Start the brain thread. """
         # Connect to robot
         self.reaction_thread.start()
-        self.heartbeat_thread.start()
 
-        # TODO: Enable stop on cliff.
-        # TODO: Enable camera.
-        # TODO: Drive off if on charger.
+        self.cli.enable_stop_on_cliff(True)
+        if self.cli.robot_on_charger:
+            self.activate_behavior("DriveOffCharger")
+
+        vision_modes = self.vision_config.get("InitialVisionModes", {})
+        if vision_modes.get("DetectingMotion"):
+            detector = motion_detector.MotionDetector.from_config(self.vision_config.get("MotionDetector", {}))
+            self.cli.vision.enable_motion_detection(detector=detector)
+            self.cli.enable_camera(enable=True, color=False)
 
     def stop(self) -> None:
+        """ Stop the brain thread. """
         # Disconnect from robot
         self.stop_flag = True
-        if self.heartbeat_thread.is_alive():
-            self.heartbeat_thread.join()
+        self.cli.vision.stop()
+        self.reaction_queue.put(None)
         if self.reaction_thread.is_alive():
             self.reaction_thread.join()
 
     def on_behavior_done(self, cli: client.Client) -> None:
+        """ Deactivate the behavior that has completed. """
         if self.behavior:
             logger_reaction.info("Done.")
             self.deactivate_behavior()
+        self.behavior_end_time = time.monotonic()
 
     def on_cliff_detected(self, cli: client.Client, state: bool) -> None:
+        """ React to a cliff while moving. """
         if state and not cli.robot_picked_up and cli.robot_moving:
             self.post_reaction("CliffDetected")
 
     def on_robot_orientation_change(self, cli: client.Client, orientation: robot.RobotOrientation) -> None:
+        """ React to an orientation change. Disabled for now. """
         # FIXME: These are not working well at present.
         # if orientation == robot.RobotOrientation.ON_THREADS:
         #     self.post_reaction("ReturnedToTreads")
@@ -107,22 +143,48 @@ class Brain:
         pass
 
     def on_robot_picked_up_change(self, cli: client.Client, state: bool) -> None:
+        """ React to being picked up. """
         if state:
             self.post_reaction("RobotPickedUp")
 
     def on_robot_falling_change(self, cli: client.Client, state: bool) -> None:
+        """ React to falling. """
         if state:
             self.post_reaction("RobotFalling")
 
     def on_robot_on_charger_change(self, cli: client.Client, state: bool) -> None:
+        """ React to being placed on the charger. """
         if state:
             self.post_reaction("PlacedOnCharger")
+
+    def can_move(self) -> bool:
+        """ Return whether the robot is free to move: idle, not picked up and not on the charger. """
+        return self.behavior is None and not self.cli.robot_on_charger and not self.cli.robot_picked_up
+
+    def on_motion_detected(self, cli: client.Client, motion: motion_detector.Motion) -> None:
+        """ Pounce on motion when idle. """
+        logger.debug("Motion: {:.1%} at ({:.0f}, {:.0f}).".format(motion.area, motion.centroid[0], motion.centroid[1]))
+        if motion.area >= POUNCE_MIN_AREA and self.can_move() and \
+                time.monotonic() - self.behavior_end_time > POUNCE_COOLDOWN:
+            self.activate_behavior(POUNCE_BEHAVIOR_ID)
+
+    def on_peripheral_motion(self, cli: client.Client, motion: motion_detector.PeripheralMotion) -> None:
+        """ Turn toward motion at the edges of the camera image when idle. """
+        logger.debug("Peripheral motion at the {} edge.".format(motion.region))
+        now = time.monotonic()
+        if not self.can_move() or now - self.last_turn_time < TURN_INTERVAL:
+            return
+        self.last_turn_time = now
+        turn_angle, head_angle = vision.get_image_point_angles(cli, *motion.centroid)
+        logger_reaction.info("Turning toward motion at the {} edge.".format(motion.region))
+        cli.turn_in_place(turn_angle)
+        head_angle = min(max(cli.head_angle.radians + head_angle, robot.MIN_HEAD_ANGLE.radians),
+                         robot.MAX_HEAD_ANGLE.radians)
+        cli.set_head_angle(head_angle)
 
     def on_camera_image(self, cli: client.Client, new_im: Image.Image) -> None:
         """ Process images, coming from the robot camera. """
         # TODO: See cozmo_resources/config/engine/vision_config.json
-        # TODO: motion detection
-        # self.process_reaction_trigger("UnexpectedMovement")
         # TODO: face detection
         # self.process_reaction_trigger("FacePositionUpdate")?
         # TODO: pet detection
@@ -142,14 +204,31 @@ class Brain:
         self.reaction_queue.put(reaction_trigger)
 
     def reaction_thread_run(self) -> None:
-        """ Reaction thread loop. Reaction trigger queue processing. """
+        """ Reaction thread loop. Reaction trigger queue processing and heartbeat. """
+
+        # Raise head.
+        angle = (robot.MAX_HEAD_ANGLE.radians - robot.MIN_HEAD_ANGLE.radians) / 2.0
+        self.cli.set_head_angle(angle)
+
+        next_heartbeat_time = time.monotonic()
+        self.next_hiccup_time = next_heartbeat_time + HICCUP_INTERVAL
         while not self.stop_flag:
+            now = time.monotonic()
+            if now >= next_heartbeat_time:
+                next_heartbeat_time = now + HEARTBEAT_INTERVAL
+                try:
+                    self.heartbeat()
+                except Exception as e:
+                    logger.error("Failed to process heartbeat. {}".format(e))
+
             try:
-                reaction_trigger = self.reaction_queue.get(timeout=0.05)
+                reaction_trigger = self.reaction_queue.get(timeout=max(0.0, next_heartbeat_time - time.monotonic()))
             except Empty:
                 continue
             except Exception as e:
                 logger.error("Failed to get from reaction trigger queue. {}".format(e))
+                continue
+            if reaction_trigger is None:
                 continue
 
             try:
@@ -170,6 +249,11 @@ class Brain:
             logger_reaction.warning("Failed to find emotion event for {}.".format(reaction_trigger))
 
     def process_reaction(self, reaction_trigger: str) -> None:
+        """ Activate the behavior for a reaction trigger. """
+        behavior = self.behavior
+        if behavior and reaction_trigger in behavior.disabled_reaction_triggers:
+            logger_reaction.info("{} is disabled by {}.".format(reaction_trigger, behavior.get_id()))
+            return
         reaction = self.reaction_trigger_beahvior_map.get(reaction_trigger)
         if reaction:
             # TODO: Handle should_resume_last.
@@ -178,6 +262,7 @@ class Brain:
             logger_reaction.error("Failed to find reaction for {}.".format(reaction_trigger))
 
     def activate_behavior(self, behavior_id: str) -> None:
+        """ Activate a behavior by ID, deactivating the active behavior. """
         behavior = self.behaviors.get(behavior_id)
         if behavior:
             self.deactivate_behavior()
@@ -188,31 +273,22 @@ class Brain:
             logger_reaction.error("Failed to find behavior {}.".format(behavior_id))
 
     def deactivate_behavior(self) -> None:
+        """ Deactivate the active behavior. """
         if self.behavior:
             logger_behavior.info("Deactivating {}".format(self.behavior.get_id()))
             self.cli.deactivate_behavior(self.behavior)
             self.behavior = None
             # TODO: Choose behavior from activity?
 
-    def heartbeat_thread_run(self) -> None:
-        """ Heartbeat thread loop. """
+    def heartbeat(self) -> None:
+        """ Update emotions and post timed reactions. """
+        self.update_emotion_types()
+        # TODO: Timers
 
-        # Raise head.
-        angle = (robot.MAX_HEAD_ANGLE.radians - robot.MIN_HEAD_ANGLE.radians) / 2.0
-        self.cli.set_head_angle(angle)
-
-        cnt = 1
-        timer = util.FPSTimer(robot.FRAME_RATE)
-        while not self.stop_flag:
-
-            self.update_emotion_types()
-            # TODO: Timers
-
-            if cnt % (30 * 60) == 0:
-                self.post_reaction("Hiccup")
-
-            cnt += 1
-            timer.sleep()
+        now = time.monotonic()
+        if now >= self.next_hiccup_time:
+            self.next_hiccup_time = now + HICCUP_INTERVAL
+            self.post_reaction("Hiccup")
 
     def update_emotion_types(self) -> None:
         """ Update emotion types from their decay functions. """

@@ -88,7 +88,7 @@ class AnimClip(AnimBase):
         self.name = str(name)
         self.keyframes = list(keyframes)
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {
             "Name": self.name,
             "keyframes": {
@@ -345,7 +345,7 @@ class AnimClips(AnimBase):
         super().__init__()
         self.clips = list(clips)
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {
             "clips": [],
         }
@@ -389,25 +389,30 @@ class AnimClips(AnimBase):
         return clips
 
     def to_json_stream(self, f: TextIO) -> None:
+        """ Save clips to a JSON stream. """
         data = self.to_dict()
         json.dump(data, f, indent=2, separators=(",", ": "))
 
     def to_json_file(self, fspec: str) -> None:
+        """ Save clips to a JSON file. """
         with open(fspec, "w") as f:
             self.to_json_stream(f)
 
     @classmethod
     def from_json_stream(cls, f: TextIO) -> "AnimClips":
+        """ Load clips from a JSON stream. """
         data = json.load(f)
         clips = cls.from_dict(data)
         return clips
 
     @classmethod
     def from_json_file(cls, fspec: str) -> "AnimClips":
+        """ Load clips from a JSON file. """
         with open(fspec) as f:
             return cls.from_json_stream(f)
 
     def to_fb_stream(self, f: BinaryIO) -> None:
+        """ Save clips to a FlatBuffers stream. """
         builder = flatbuffers.Builder(1024)
         fbclips = self.to_fb(builder)
         builder.Finish(fbclips)
@@ -415,11 +420,13 @@ class AnimClips(AnimBase):
         f.write(buf)
 
     def to_fb_file(self, fspec: str) -> None:
+        """ Save clips to a FlatBuffers file. """
         with open(fspec, "wb") as f:
             self.to_fb_stream(f)
 
     @classmethod
     def from_fb_stream(cls, f: BinaryIO) -> "AnimClips":
+        """ Load clips from a FlatBuffers stream. """
         buf = f.read()
         fbclips = CozmoAnim.AnimClips.AnimClips.GetRootAsAnimClips(buf, 0)
         clips = cls.from_fb(fbclips)
@@ -427,6 +434,7 @@ class AnimClips(AnimBase):
 
     @classmethod
     def from_fb_file(cls, fspec: str) -> "AnimClips":
+        """ Load clips from a FlatBuffers file. """
         with open(fspec, "rb") as f:
             return cls.from_fb_stream(f)
 
@@ -445,7 +453,7 @@ class AnimHeadAngle(AnimKeyframe):
         self.angle_deg = int(angle_deg)  # int8
         self.variability_deg = int(variability_deg)  # uint8 = 0
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "triggerTime_ms": self.trigger_time_ms,
             "durationTime_ms": self.duration_ms,
@@ -495,7 +503,7 @@ class AnimLiftHeight(AnimKeyframe):
         self.height_mm = int(height_mm)  # uint8
         self.variability_mm = int(variability_mm)  # uint8 = 0
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "triggerTime_ms": self.trigger_time_ms,
             "durationTime_ms": self.duration_ms,
@@ -539,7 +547,7 @@ class AnimRecordHeading(AnimKeyframe):
         super().__init__()
         self.trigger_time_ms = int(trigger_time_ms)  # uint32
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "triggerTime_ms": self.trigger_time_ms,
         }
@@ -587,7 +595,7 @@ class AnimTurnToRecordedHeading(AnimKeyframe):
         self.num_half_revs = int(num_half_revs)  # uint16 = 0
         self.use_shortest_dir = bool(use_shortest_dir)  # boot = false
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "triggerTime_ms": self.trigger_time_ms,
             "durationTime_ms": self.duration_ms,
@@ -661,7 +669,7 @@ class AnimBodyMotion(AnimKeyframe):
             self.radius_mm = str(radius_mm)  # string (required)
         self.speed = int(speed)  # int16
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "triggerTime_ms": self.trigger_time_ms,
             "durationTime_ms": self.duration_ms,
@@ -707,7 +715,8 @@ class AnimLight(object):
         self.blue = int(blue)
         self.ir = int(ir)
 
-    def to_dict(self) -> list:
+    def to_dict(self) -> list[int]:
+        """ Convert to a dictionary. """
         return [
             self.red,
             self.green,
@@ -717,6 +726,7 @@ class AnimLight(object):
 
     @classmethod
     def from_dict(cls, data: list[int]) -> "AnimLight":
+        """ Create from a dictionary. """
         return cls(
             red=data[0],
             green=data[1],
@@ -745,7 +755,7 @@ class AnimBackpackLights(AnimKeyframe):
         self.back = back  # [float]
         self.right = right  # [float]
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "triggerTime_ms": self.trigger_time_ms,
             "durationTime_ms": self.duration_ms,
@@ -819,7 +829,7 @@ class AnimFaceAnimation(AnimKeyframe):
         self.trigger_time_ms = int(trigger_time_ms)  # uint32
         self.anim_name = str(anim_name)
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "triggerTime_ms": self.trigger_time_ms,
             "animName": self.anim_name,
@@ -872,7 +882,11 @@ class AnimProceduralFace(AnimKeyframe):
         self.right_eye = list(right_eye)  # [float]
         assert len(self.right_eye) == 19
 
-    def to_dict(self) -> dict:
+    def face_params(self) -> list[float]:
+        """ Face parameters in the order that procedural_face.ProceduralFace expects. """
+        return [self.center_x, self.center_y, self.scale_x, self.scale_y, self.angle] + self.left_eye + self.right_eye
+
+    def to_dict(self) -> dict[str, Any]:
         return {
             "triggerTime_ms": self.trigger_time_ms,
             "faceAngle": self.angle,
@@ -953,7 +967,7 @@ class AnimRobotAudio(AnimKeyframe):
         self.probabilities = list(probabilities) if isinstance(probabilities, list) else [probabilities]  # [float]
         self.has_alts = bool(has_alts)  # bool = true
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "triggerTime_ms": self.trigger_time_ms,
             "audioEventId": list(self.audio_event_ids),
@@ -1020,7 +1034,7 @@ class AnimEvent(AnimKeyframe):
         self.trigger_time_ms = int(trigger_time_ms)  # uint32
         self.event_id = str(event_id)
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "triggerTime_ms": self.trigger_time_ms,
             "event_id": self.event_id,

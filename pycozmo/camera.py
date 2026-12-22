@@ -4,7 +4,11 @@ Camera image decoding.
 
 """
 
+import struct
+from typing import Self
+
 import numpy as np
+import numpy.typing as npt
 
 from . import util
 from . import protocol_encoder
@@ -39,7 +43,12 @@ RESOLUTIONS = {
 
 
 class CameraConfig:
-    """ Robot camera fixed property representation. """
+    """
+    Robot camera fixed properties, including its calibration.
+
+    Each robot stores its factory camera calibration in its NV storage. Client reads it on connection, as
+    Client.camera_config .
+    """
 
     def __init__(self,
                  focal_length_x: float,
@@ -51,7 +60,10 @@ class CameraConfig:
                  min_exposure_time_ms: int,
                  max_exposure_time_ms: int,
                  min_gain: float,
-                 max_gain: float):
+                 max_gain: float,
+                 skew: float = 0.0,
+                 width: int = 320,
+                 height: int = 240) -> None:
         self.focal_length = util.Vector2(focal_length_x, focal_length_y)
         self.center = util.Vector2(center_x, center_y)
         self.fov_x = util.Angle(degrees=fov_x_deg)
@@ -60,18 +72,36 @@ class CameraConfig:
         self.max_exposure_time_ms = int(max_exposure_time_ms)
         self.min_gain = float(min_gain)
         self.max_gain = float(max_gain)
+        self.skew = float(skew)
+        # Image size that the calibration applies to.
+        self.width = int(width)
+        self.height = int(height)
+
+    @classmethod
+    def from_calibration(cls, data: bytes) -> Self:
+        """
+        Create from the camera calibration record of the robot's NV storage (NVEntry_CameraCalib).
+
+        The record also holds 8 lens distortion coefficients. They are ignored, like the Cozmo app does: they make
+        camera images worse toward the corners.
+        """
+        if len(data) != 56:
+            raise ValueError("Invalid camera calibration length {}. Expected 56 bytes.".format(len(data)))
+        fx, fy, cx, cy, skew = struct.unpack_from("<5f", data, 0)
+        height, width = struct.unpack_from("<2H", data, 20)
+        return cls(fx, fy, cx, cy, 57.82, 45.0, 1, 67, 0.1, 3.984375, skew=skew, width=width, height=height)
 
     def get_camera_matrix(self) -> np.ndarray:
         """ Return 3x3 camera matrix in format, suitable for use with OpenCV. """
         camera_matrix = np.array([
-            [self.focal_length.x, 0.0, self.center.x],
+            [self.focal_length.x, self.skew, self.center.x],
             [0.0, self.focal_length.y, self.center.y],
             [0.0, 0.0, 1.0],
         ])
         return camera_matrix
 
 
-def minigray_to_jpeg(minigray, width, height):
+def minigray_to_jpeg(minigray: npt.NDArray[np.uint8], width: int, height: int) -> npt.NDArray[np.uint8]:
     """ Converts miniGrayToJpeg format to normal JPEG format. """
     header50 = np.array([
         0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
@@ -107,7 +137,7 @@ def minigray_to_jpeg(minigray, width, height):
     return mini_to_jpeg_helper(minigray, width, height, header50)
 
 
-def minicolor_to_jpeg(minicolor, width, height):
+def minicolor_to_jpeg(minicolor: npt.NDArray[np.uint8], width: int, height: int) -> npt.NDArray[np.uint8]:
     """ Converts miniColorToJpeg format to normal JPEG format. """
     header = np.array([
         0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
@@ -148,36 +178,12 @@ def minicolor_to_jpeg(minicolor, width, height):
     return mini_to_jpeg_helper(minicolor, width, height, header)
 
 
-def mini_to_jpeg_helper(mini, width, height, header):
+def mini_to_jpeg_helper(mini: npt.NDArray[np.uint8], width: int, height: int,
+                        header: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
     """ Low-level mini*ToJpeg format to normal JPEG format conversion. """
-    buffer_in = mini.tolist()
-    curr_len = len(mini)
-
-    header_length = len(header)
-    # For worst case expansion
-    buffer_out = np.array([0] * (curr_len * 2 + header_length), dtype=np.uint8)
-
-    for i in range(header_length):
-        buffer_out[i] = header[i]
-
-    buffer_out[0x5e] = height >> 8
-    buffer_out[0x5f] = height & 0xff
-    buffer_out[0x60] = width >> 8
-    buffer_out[0x61] = width & 0xff
-    # Remove padding at the end
-    while buffer_in[curr_len - 1] == 0xff:
-        curr_len -= 1
-
-    off = header_length
-    for i in range(curr_len - 1):
-        buffer_out[off] = buffer_in[i + 1]
-        off += 1
-        if buffer_in[i + 1] == 0xff:
-            buffer_out[off] = 0
-            off += 1
-
-    buffer_out[off] = 0xff
-    off += 1
-    buffer_out[off] = 0xD9
-
-    return np.asarray(buffer_out)
+    # The first byte tells color from grayscale. Remove it and the padding at the end.
+    data = mini.tobytes().rstrip(b"\xff")[1:]
+    # JPEG requires a zero byte after each 0xff byte of image data.
+    buffer_out = bytearray(header.tobytes() + data.replace(b"\xff", b"\xff\x00") + b"\xff\xd9")
+    buffer_out[0x5e:0x62] = struct.pack(">HH", height, width)
+    return np.frombuffer(buffer_out, dtype=np.uint8)

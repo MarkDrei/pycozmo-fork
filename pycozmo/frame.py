@@ -37,6 +37,7 @@ class Frame(object):
         self.pkts = pkts
 
     def to_bytes(self) -> bytes:
+        """ Encode the frame to bytes. """
         writer = BinaryWriter()
         self.to_writer(writer)
         return writer.dumps()
@@ -52,6 +53,7 @@ class Frame(object):
         writer.write_object(pkt)
 
     def to_writer(self, writer: BinaryWriter) -> None:
+        """ Encode the frame to a binary writer. """
         writer.write_bytes(FRAME_ID)
         writer.write(self.type.value, "B")
         writer.write((self.first_seq + 1) % 0x10000, "H")
@@ -82,15 +84,16 @@ class Frame(object):
 
     @classmethod
     def from_bytes(cls, buffer: bytes) -> "Frame":
+        """ Decode a frame from bytes. """
         reader = BinaryReader(buffer)
         obj = cls.from_reader(reader)
         return obj
 
     @classmethod
-    def _decode_packet(cls, pkt_type, pkt_len, reader):
+    def _decode_packet(cls, pkt_type: PacketType, pkt_len: int, reader: BinaryReader) -> Packet:
         if pkt_type == PacketType.COMMAND or pkt_type == PacketType.EVENT:
             pkt_id = reader.read("B")
-            pkt_class = PACKETS_BY_ID.get(pkt_id)   # type: Packet  # type: ignore
+            pkt_class = PACKETS_BY_ID.get(pkt_id)
             if pkt_class:
                 res = pkt_class.from_reader(reader)
             elif pkt_type == PacketType.COMMAND:
@@ -111,6 +114,7 @@ class Frame(object):
 
     @classmethod
     def from_reader(cls, reader: BinaryReader) -> "Frame":
+        """ Decode a frame from a binary reader. Packets that cannot be decoded are skipped. """
         if len(reader.buffer) < MIN_FRAME_SIZE:
             raise ValueError("Invalid frame.")
 
@@ -130,6 +134,8 @@ class Frame(object):
                 pkt_type = PacketType(reader.read("B"))
                 pkt_len = reader.read("H")
                 expected_offset = reader.tell() + pkt_len
+                if expected_offset > len(reader):
+                    raise ValueError("Packet length exceeds the frame.")
                 try:
                     pkt = cls._decode_packet(pkt_type, pkt_len, reader)
                     if reader.tell() != expected_offset:
@@ -143,7 +149,7 @@ class Frame(object):
                 except (ValueError, IndexError) as e:
                     logger_protocol.debug("Failed to decode packet. Ignoring. {}".format(e))
                     reader.seek_set(expected_offset)
-            assert seq == OOB_SEQ or seq + 1 == pkt_seq or pkt.type == PacketType.PING
+            assert seq == OOB_SEQ or seq + 1 == pkt_seq or (pkts and pkts[-1].type == PacketType.PING)
         elif frame_type == FrameType.PING:
             pkt = Ping.from_reader(reader)
             pkts.append(pkt)

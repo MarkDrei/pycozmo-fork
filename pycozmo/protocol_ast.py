@@ -78,6 +78,7 @@ class Argument(ABC):
         self.default = default
 
     def type_hint(self) -> str | None:
+        """ Return the protocol type name, e.g. uint16 or LightState[3], or None if not known. """
         return None
 
 
@@ -87,7 +88,7 @@ class FloatArgument(Argument):
     def __init__(self, name: str | None = None, description: str | None = None, default: float = 0.0):
         super().__init__(name, description, float(default))
 
-    def type_hint(self):
+    def type_hint(self) -> str:
         return "float"
 
 
@@ -97,7 +98,7 @@ class DoubleArgument(Argument):
     def __init__(self, name: str | None = None, description: str | None = None, default: float = 0.0):
         super().__init__(name, description, float(default))
 
-    def type_hint(self):
+    def type_hint(self) -> str:
         return "double"
 
 
@@ -107,7 +108,7 @@ class BoolArgument(Argument):
     def __init__(self, name: str | None = None, description: str | None = None, default: bool = False):
         super().__init__(name, description, bool(default))
 
-    def type_hint(self):
+    def type_hint(self) -> str:
         return "bool"
 
 
@@ -121,7 +122,7 @@ class UInt8Argument(UIntArgument):
     def __init__(self, name: str | None = None, description: str | None = None, default: int = 0):
         super().__init__(name, description, int(default))
 
-    def type_hint(self):
+    def type_hint(self) -> str:
         return "uint8"
 
 
@@ -131,7 +132,7 @@ class UInt16Argument(UIntArgument):
     def __init__(self, name: str | None = None, description: str | None = None, default: int = 0):
         super().__init__(name, description, int(default))
 
-    def type_hint(self):
+    def type_hint(self) -> str:
         return "uint16"
 
 
@@ -141,7 +142,7 @@ class UInt32Argument(UIntArgument):
     def __init__(self, name: str | None = None, description: str | None = None, default: int = 0):
         super().__init__(name, description, int(default))
 
-    def type_hint(self):
+    def type_hint(self) -> str:
         return "uint32"
 
 
@@ -155,7 +156,7 @@ class Int8Argument(IntArgument):
     def __init__(self, name: str | None = None, description: str | None = None, default: int = 0):
         super().__init__(name, description, int(default))
 
-    def type_hint(self):
+    def type_hint(self) -> str:
         return "int8"
 
 
@@ -165,7 +166,7 @@ class Int16Argument(IntArgument):
     def __init__(self, name: str | None = None, description: str | None = None, default: int = 0):
         super().__init__(name, description, int(default))
 
-    def type_hint(self):
+    def type_hint(self) -> str:
         return "int16"
 
 
@@ -175,7 +176,7 @@ class Int32Argument(IntArgument):
     def __init__(self, name: str | None = None, description: str | None = None, default: int = 0):
         super().__init__(name, description, int(default))
 
-    def type_hint(self):
+    def type_hint(self) -> str:
         return "int32"
 
 
@@ -209,7 +210,7 @@ class EnumArgument(Argument):
         self.enum_type = enum_type
         self.data_type = data_type
 
-    def type_hint(self):
+    def type_hint(self) -> str:
         return self.enum_type.name
 
 
@@ -221,7 +222,7 @@ class Struct(Argument):
         super().__init__(name=name, description=description)
         self.arguments = list(arguments) if arguments else []
 
-    def type_hint(self):
+    def type_hint(self) -> str | None:
         return self.name
 
 
@@ -229,12 +230,12 @@ class FArrayArgument(Argument):
     """ Fixed-length array. """
 
     def __init__(self, name: str | None = None, description: str | None = None,
-                 data_type: Argument = UInt8Argument(), length: int = 0, default: tuple = ()) -> None:
+                 data_type: Argument = UInt8Argument(), length: int = 0, default: tuple[Any, ...] = ()) -> None:
         super().__init__(name, description, tuple(default))
         self.data_type = data_type
         self.length = length
 
-    def type_hint(self):
+    def type_hint(self) -> str:
         type_name = self.data_type.type_hint()
         return "{}[{}]".format(type_name, self.length)
 
@@ -244,12 +245,12 @@ class VArrayArgument(Argument):
 
     def __init__(self, name: str | None = None, description: str | None = None,
                  data_type: Argument = UInt8Argument(), length_type: Argument = UInt16Argument(),
-                 default: tuple = ()) -> None:
+                 default: tuple[Any, ...] = ()) -> None:
         super().__init__(name, description, tuple(default))
         self.data_type = data_type
         self.length_type = length_type
 
-    def type_hint(self):
+    def type_hint(self) -> str:
         data_type_name = self.data_type.type_hint()
         length_type_name = self.length_type.type_hint()
         return "{}[{}]".format(data_type_name, length_type_name)
@@ -263,7 +264,7 @@ class StringArgument(Argument):
         super().__init__(name, description, str(default))
         self.length_type = length_type
 
-    def type_hint(self):
+    def type_hint(self) -> str:
         return "str"
 
 

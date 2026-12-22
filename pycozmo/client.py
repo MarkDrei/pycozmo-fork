@@ -5,8 +5,9 @@ Cozmo protocol client and high-level API.
 """
 
 from threading import Event
-from typing import Any
+from typing import TYPE_CHECKING, Any
 import json
+import math
 import time
 import io
 
@@ -18,7 +19,8 @@ from . import protocol_encoder
 from . import protocol_utils
 from . import event
 from . import camera
-from . import object
+from . import vision
+from . import objects
 from . import util
 from . import robot
 from . import exception
@@ -33,6 +35,9 @@ from . import audio
 from . import anim_controller
 from . import robot_debug
 
+if TYPE_CHECKING:
+    from .behavior import Behavior
+
 
 __all__ = [
     "Client",
@@ -44,7 +49,7 @@ class Client(event.Dispatcher):
 
     def __init__(self,
                  robot_addr: tuple[str, int] | None = None,
-                 protocol_log_messages: list | None = None,
+                 protocol_log_messages: list[str] | None = None,
                  auto_initialize: bool = True,
                  enable_animations: bool = True,
                  enable_procedural_face: bool = True) -> None:
@@ -65,6 +70,7 @@ class Client(event.Dispatcher):
         self.body_color: protocol_encoder.BodyColor | None = None
         # Camera parameters.
         self.camera_config: camera.CameraConfig | None = None
+        self.vision = vision.Vision(self)
         # Saved object IDs.
         self.saved_objects: list[int] = []
         # Robot state
@@ -83,6 +89,13 @@ class Client(event.Dispatcher):
         self.robot_orientation = robot.RobotOrientation.ON_THREADS
         self.robot_picked_up = False
         self.robot_moving = False
+        self.robot_on_charger = False
+        self.robot_charging = False
+        # Raw cliff sensor readings. Cozmo has one cliff sensor, at index 0.
+        self.cliff_data_raw: tuple[int, ...] = (0, 0, 0, 0)
+        # Whether the head and lift motors are enabled. The robot disables them when they are forced out of position.
+        self.head_motor_enabled = True
+        self.lift_motor_enabled = True
         # Animation state
         self.num_anim_bytes_played = 0
         self.num_audio_frames_played = 0
@@ -92,7 +105,7 @@ class Client(event.Dispatcher):
         # Camera state
         self.last_image_timestamp: int | None = None
         # Object state
-        self.available_objects: dict[int, object.Object] = dict()
+        self.available_objects: dict[int, objects.Object] = dict()
         self.connected_objects: dict[int, dict[str, Any]] = dict()
         # Filters
         self.packet_type_filter = filter.Filter()
@@ -107,6 +120,7 @@ class Client(event.Dispatcher):
         self.animation_groups: dict[str, anim.AnimationGroup] = {}
 
     def start(self) -> None:
+        """ Start the connection and animation threads. """
         logger.debug("Starting client...")
         self.add_handler(protocol_encoder.HardwareInfo, self._on_hardware_info)
         self.add_handler(protocol_encoder.FirmwareSignature, self._on_firmware_signature)
@@ -118,21 +132,28 @@ class Client(event.Dispatcher):
         self.add_handler(protocol_encoder.ObjectConnectionState, self._on_object_connection_state)
         self.add_handler(protocol_encoder.DebugData, self._on_debug_data)
         self.add_handler(protocol_encoder.NvStorageOpResult, self._on_nv_storage_op_result)
+        self.add_handler(protocol_encoder.MotorAutoEnabled, self._on_motor_auto_enabled)
         self.add_handler(event.EvtRobotPickedUpChange, self._on_robot_picked_up)
         self.add_handler(event.EvtRobotWheelsMovingChange, self._on_robot_moving)
+        self.add_handler(event.EvtRobotOnChargerChange, self._on_robot_on_charger)
+        self.add_handler(event.EvtRobotChargingChange, self._on_robot_charging)
         self.conn.start()
 
     def stop(self) -> None:
+        """ Stop the connection and animation threads. """
         logger.debug("Stopping client...")
+        self.vision.stop()
         self.conn.stop()
         self.anim_controller.stop()
         self.del_all_handlers()
 
     def connect(self) -> None:
+        """ Start connecting to the robot. Use wait_for_robot() to wait for the connection. """
         logger.debug("Connecting...")
         self.conn.connect()
 
     def disconnect(self) -> None:
+        """ Disconnect from the robot. """
         logger.debug("Disconnecting...")
         self.conn.disconnect()
 
@@ -190,6 +211,7 @@ class Client(event.Dispatcher):
         self.dispatch(event.EvtRobotFound, self)
 
     def wait_for_robot(self, timeout: float = 5.0) -> None:
+        """ Wait for the robot to connect. Raises ConnectionTimeout after timeout seconds. """
         if not self.robot_fw_sig:
             try:
                 self.wait_for(event.EvtRobotFound, timeout=timeout)
@@ -227,7 +249,6 @@ class Client(event.Dispatcher):
                 return
             # Discard any previous in-progress image
             self._reset_partial_state()
-            self._partial_image_timestamp = pkt.frame_timestamp
             self._partial_image_id = pkt.image_id
             self._partial_image_encoding = protocol_encoder.ImageEncoding(pkt.image_encoding)
             self._partial_image_resolution = protocol_encoder.ImageResolution(pkt.image_resolution)
@@ -248,9 +269,11 @@ class Client(event.Dispatcher):
             # No image in progress.
             return
         offset = self._partial_size
-        self._partial_data[offset:offset + len(pkt.data)] = np.frombuffer(pkt.data, dtype=np.uint8)
+        self._partial_data[offset:offset + len(pkt.data)] = np.frombuffer(bytes(pkt.data), dtype=np.uint8)
         self._partial_size += len(pkt.data)
         self._last_chunk_id = pkt.chunk_id
+        # The first chunks of an image carry a frame timestamp of 0. Keep the one from the last chunk.
+        self._partial_image_timestamp = pkt.frame_timestamp
 
         if pkt.chunk_id == pkt.image_chunk_count - 1:
             self._process_completed_image()
@@ -282,7 +305,6 @@ class Client(event.Dispatcher):
             size = camera.RESOLUTIONS[self._partial_image_resolution]
             image = image.resize(size)
 
-        self._latest_image = image
         self.last_image_timestamp = self._partial_image_timestamp
         self.dispatch(event.EvtNewRawCameraImage, self, image)
 
@@ -295,10 +317,11 @@ class Client(event.Dispatcher):
         self.head_angle = util.Angle(radians=pkt.head_angle_rad)
         self.left_wheel_speed = util.Speed(mmps=pkt.lwheel_speed_mmps)
         self.right_wheel_speed = util.Speed(mmps=pkt.rwheel_speed_mmps)
-        self.lift_position = robot.LiftPosition(height=util.Distance(mm=pkt.lift_height_mm))
+        self.lift_position = robot.LiftPosition(angle=util.Angle(radians=pkt.lift_angle_rad))
         self.battery_voltage = pkt.battery_voltage
         self.accel = util.Vector3(pkt.accel_x, pkt.accel_y, pkt.accel_z)
         self.gyro = util.Vector3(pkt.gyro_x, pkt.gyro_y, pkt.gyro_z)
+        self.cliff_data_raw = tuple(pkt.cliff_data_raw)
         old_status = self.robot_status
         self.robot_status = pkt.status
         self.dispatch(event.EvtRobotStateUpdated, self)
@@ -337,6 +360,23 @@ class Client(event.Dispatcher):
     def _on_robot_moving(self, cli: Any, state: bool) -> None:
         self.robot_moving = state
 
+    def _on_robot_on_charger(self, cli: Any, state: bool) -> None:
+        del cli
+        self.robot_on_charger = state
+
+    def _on_robot_charging(self, cli: Any, state: bool) -> None:
+        del cli
+        self.robot_charging = state
+
+    def _on_motor_auto_enabled(self, cli: Any, pkt: protocol_encoder.MotorAutoEnabled) -> None:
+        del cli
+        if pkt.motor_id == protocol_encoder.MotorID.MOTOR_HEAD:
+            self.head_motor_enabled = pkt.enabled
+            self.dispatch(event.EvtHeadMotorEnabledChange, self, pkt.enabled)
+        elif pkt.motor_id == protocol_encoder.MotorID.MOTOR_LIFT:
+            self.lift_motor_enabled = pkt.enabled
+            self.dispatch(event.EvtLiftMotorEnabledChange, self, pkt.enabled)
+
     def _on_animation_state(self, cli: Any, pkt: protocol_encoder.AnimationState) -> None:
         del cli
         self.num_anim_bytes_played = pkt.num_anim_bytes_played
@@ -349,7 +389,7 @@ class Client(event.Dispatcher):
         del cli
         factory_id = pkt.factory_id
         object_type = protocol_encoder.ObjectType(pkt.object_type)
-        obj = object.Object(factory_id=factory_id, object_type=object_type)
+        obj = objects.Object(factory_id=factory_id, object_type=object_type)
         if factory_id not in self.available_objects:
             self.available_objects[factory_id] = obj
             logger.debug("Object of type %s with S/N 0x%08x available.", str(obj.object_type), obj.factory_id)
@@ -377,18 +417,14 @@ class Client(event.Dispatcher):
         if pkt.op == protocol_encoder.NvOperation.NVOP_READ:
             if pkt.result == protocol_encoder.NvResult.NV_OKAY:
                 if pkt.tag == protocol_encoder.NvEntryTag.NVEntry_CameraCalib and len(pkt.data) == 56:
-                    values = protocol_utils.BinaryReader(pkt.data).read_farray("f", 14)
-                    self.camera_config = camera.CameraConfig(
-                        values[0], values[1],
-                        values[2], values[3],
-                        57.82, 45.0, 1, 67, 0.1, 3.984375)
+                    self.camera_config = camera.CameraConfig.from_calibration(bytes(pkt.data))
                     # Get saved cube IDs
                     req = protocol_encoder.NvStorageOp(
                         tag=protocol_encoder.NvEntryTag.NVEntry_SavedCubeIDs, length=28,
                         op=protocol_encoder.NvOperation.NVOP_READ)
                     self.conn.send(req)
                 elif pkt.tag == protocol_encoder.NvEntryTag.NVEntry_SavedCubeIDs and len(pkt.data) == 28:
-                    values = protocol_utils.BinaryReader(pkt.data).read_farray("L", 7)
+                    values = protocol_utils.BinaryReader(bytes(pkt.data)).read_farray("L", 7)
                     self.saved_objects = [value for value in values[-3:] if value]
                     logger.debug("Saved cube IDs: {}".format(
                         ", ".join("0x{:08x}".format(i) for i in self.saved_objects)))
@@ -397,27 +433,39 @@ class Client(event.Dispatcher):
 
     def set_head_angle(self, angle: float, accel: float = 10.0, max_speed: float = 10.0,
                        duration: float = 0.0) -> None:
+        """ Move the head to an angle in radians, with acceleration and maximum speed in rad/s^2 and rad/s. """
         pkt = protocol_encoder.SetHeadAngle(angle_rad=angle, accel_rad_per_sec2=accel,
                                             max_speed_rad_per_sec=max_speed, duration_sec=duration)
         self.conn.send(pkt)
 
     def move_head(self, speed: float) -> None:
+        """ Move the head at a speed in rad/s. Negative values move it down. """
         pkt = protocol_encoder.MoveHead(speed_rad_per_sec=speed)
         self.conn.send(pkt)
 
     def set_lift_height(self, height: float, accel: float = 10.0, max_speed: float = 10.0,
                         duration: float = 0.0) -> None:
+        """ Move the lift to a height in mm, with acceleration and maximum speed in rad/s^2 and rad/s. """
         pkt = protocol_encoder.SetLiftHeight(height_mm=height, accel_rad_per_sec2=accel,
                                              max_speed_rad_per_sec=max_speed, duration_sec=duration)
         self.conn.send(pkt)
 
+    def calibrate_motors(self, head: bool = True, lift: bool = True) -> None:
+        """ Calibrate the head and lift motors. """
+        pkt = protocol_encoder.StartMotorCalibration(head=head, lift=lift)
+        self.conn.send(pkt)
+
     def move_lift(self, speed: float) -> None:
+        """ Move the lift at a speed in rad/s. Negative values move it down. """
         pkt = protocol_encoder.MoveLift(speed_rad_per_sec=speed)
         self.conn.send(pkt)
 
     def drive_wheels(self, lwheel_speed: float, rwheel_speed: float,
-                     lwheel_acc: float | None = 0.0, rwheel_acc: float | None = 0.0,
+                     lwheel_acc: float = 0.0, rwheel_acc: float = 0.0,
                      duration: float | None = None) -> None:
+        """
+        Drive the wheels at speeds in mm/s, with accelerations in mm/s^2. Stops after duration seconds, if given.
+        """
         pkt = protocol_encoder.DriveWheels(lwheel_speed_mmps=lwheel_speed, rwheel_speed_mmps=rwheel_speed,
                                            lwheel_accel_mmps2=lwheel_acc, rwheel_accel_mmps2=rwheel_acc)
         self.conn.send(pkt)
@@ -425,7 +473,59 @@ class Client(event.Dispatcher):
             time.sleep(duration)
             self.stop_all_motors()
 
+    def drive_straight(self, distance_mm: float, speed_mmps: float) -> None:
+        """ Drive straight for a distance (negative to drive backwards) and stop. Blocks until done. """
+        if speed_mmps <= 0.0:
+            raise ValueError("Speed must be positive.")
+        speed = speed_mmps if distance_mm >= 0.0 else -speed_mmps
+        self.drive_wheels(speed, speed, duration=abs(distance_mm) / speed_mmps)
+
+    def drive_arc(self, speed_mmps: float, radius_mm: int, accel_mmps2: float = 0.0,
+                  duration: float | None = None) -> None:
+        """
+        Drive along an arc with the given turning radius (positive to turn left, negative to turn right).
+        Use robot.RADIUS_STRAIGHT to drive straight. If duration is given, stop after it.
+        """
+        if radius_mm == robot.RADIUS_TURN_IN_PLACE:
+            raise ValueError("Use turn_in_place_at_speed() to turn in place.")
+        pkt = protocol_encoder.DriveArc(speed=speed_mmps, accel=accel_mmps2, radius_mm=radius_mm)
+        self.conn.send(pkt)
+        if duration is not None:
+            time.sleep(duration)
+            self.stop_all_motors()
+
+    def turn_in_place_at_speed(self, speed_rad_per_sec: float, accel_rad_per_sec2: float = 50.0,
+                               duration: float | None = None) -> None:
+        """
+        Turn in place at a speed (positive to turn left, negative to turn right), up to robot.MAX_TURN_SPEED.
+        If duration is given, stop after it.
+        """
+        pkt = protocol_encoder.DriveArc(speed=speed_rad_per_sec, accel=accel_rad_per_sec2,
+                                        radius_mm=robot.RADIUS_TURN_IN_PLACE)
+        self.conn.send(pkt)
+        if duration is not None:
+            time.sleep(duration)
+            self.stop_all_motors()
+
+    def turn_in_place(self, angle_rad: float, speed_rad_per_sec: float = math.radians(100.0),
+                      accel_rad_per_sec2: float = 50.0, angle_tolerance_rad: float = math.radians(2.0),
+                      is_absolute: bool = False) -> None:
+        """
+        Turn in place by an angle (positive to turn left), or to an absolute heading.
+        The speed is limited to robot.MAX_TURN_SPEED.
+        """
+        pkt = protocol_encoder.TurnInPlace(angle_rad=angle_rad, speed_rad_per_sec=speed_rad_per_sec,
+                                           accel_rad_per_sec2=accel_rad_per_sec2,
+                                           angle_tolerance_rad=angle_tolerance_rad, is_absolute=is_absolute)
+        self.conn.send(pkt)
+
+    def enable_stop_on_cliff(self, enable: bool = True) -> None:
+        """ Enable or disable stopping the wheels when a cliff is detected. """
+        pkt = protocol_encoder.EnableStopOnCliff(enable=enable)
+        self.conn.send(pkt)
+
     def stop_all_motors(self) -> None:
+        """ Stop all motors. """
         pkt = protocol_encoder.StopAllMotors()
         self.conn.send(pkt)
 
@@ -465,22 +565,27 @@ class Client(event.Dispatcher):
                             center_light: protocol_encoder.LightState,
                             rear_light: protocol_encoder.LightState,
                             right_light: protocol_encoder.LightState) -> None:
+        """ Set the five backpack lights. """
         pkt: protocol_encoder.Packet = protocol_encoder.LightStateCenter(states=(front_light, center_light, rear_light))
         self.conn.send(pkt)
         pkt = protocol_encoder.LightStateSide(states=(left_light, right_light))
         self.conn.send(pkt)
 
     def set_center_backpack_lights(self, light: protocol_encoder.LightState) -> None:
+        """ Set the three center backpack lights to the same state and turn the side lights off. """
         self.set_backpack_lights(lights.off_light, light, light, light, lights.off_light)
 
     def set_all_backpack_lights(self, light: protocol_encoder.LightState) -> None:
+        """ Set all backpack lights to the same state. """
         self.set_backpack_lights(light, light, light, light, light)
 
     def set_backpack_lights_off(self) -> None:
+        """ Turn all backpack lights off. """
         self.set_backpack_lights(lights.off_light, lights.off_light, lights.off_light,
                                  lights.off_light, lights.off_light)
 
     def set_head_light(self, enable: bool) -> None:
+        """ Turn the IR head light on or off. """
         pkt = protocol_encoder.SetHeadLight(enable=enable)
         self.conn.send(pkt)
 
@@ -528,6 +633,7 @@ class Client(event.Dispatcher):
         logger.debug("Loaded {} in {:.02f} s.".format(fspec, time.perf_counter() - start_time))
 
     def play_anim_ppclip(self, ppclip: anim.PreprocessedClip) -> None:
+        """ Play a preprocessed animation clip, canceling any animation that is playing. """
 
         # Ensure no other animation is playing.
         self.cancel_anim()
@@ -535,27 +641,45 @@ class Client(event.Dispatcher):
         # Start animation.
         pkt: protocol_encoder.Packet = protocol_encoder.StartAnimation(anim_id=self._next_anim_id)
         self.anim_controller.play_anim_frame(None, None, (pkt, ))
-        self._next_anim_id += 1
+        # The animation ID is one byte. Wrap it, skipping 0.
+        self._next_anim_id = self._next_anim_id % 255 + 1
 
-        # Send frames to the animation controller, one per display frame (30 fps).
-        for actions in ppclip.frames():
+        # Send frames to the animation controller.
+        frames = list(sorted(ppclip.keyframes.keys()))
+        # Start time of the next animation frame.
+        time_ms = 0
+        for frame_ms in frames:
+            # Pause until the frame that contains the keyframe.
+            while time_ms + 33 <= frame_ms:
+                self.anim_controller.play_anim_frame(None, None, None)
+                time_ms += 33
+
             audio_pkt = None
             image_pkt = None
             pkts = []
-            for action in actions:
+            for action in ppclip.keyframes[frame_ms]:
                 if isinstance(action, protocol_encoder.OutputAudio):
                     audio_pkt = action
                 elif isinstance(action, protocol_encoder.DisplayImage):
                     image_pkt = action
                 elif isinstance(action, protocol_encoder.Packet):
                     pkts.append(action)
-            self.anim_controller.play_anim_frame(audio_pkt, image_pkt, pkts or None)
+            self.anim_controller.play_anim_frame(audio_pkt, image_pkt, pkts)
+            time_ms += 33
+
+        # Let the last keyframes finish before ending the animation.
+        tail_ms = ppclip.duration_ms - (frames[-1] if frames else 0)
+        elapsed_ms = 33
+        while elapsed_ms < tail_ms:
+            self.anim_controller.play_anim_frame(None, None, None)
+            elapsed_ms += 33
 
         # End animation.
         pkt = protocol_encoder.EndAnimation()
         self.anim_controller.play_anim_frame(None, None, (pkt, ))
 
     def play_anim(self, name: str) -> None:
+        """ Play an animation by name. Requires load_anims(). """
         if not self._clip_metadata:
             raise ValueError("Animations not loaded.")
         elif name not in self._clip_metadata:
@@ -565,16 +689,17 @@ class Client(event.Dispatcher):
             if name not in self._clips:
                 self._load_clips(self._clip_metadata[name].fspec)
             clip = self._clips[name]
-            self._ppclips[name] = anim.PreprocessedClip.from_anim_clip(
-                clip, face_anim_dir=util.get_cozmo_anim_dir().parent / "faceAnimations")
+            self._ppclips[name] = anim.PreprocessedClip.from_anim_clip(clip)
 
         ppclip = self._ppclips[name]
         self.play_anim_ppclip(ppclip)
 
     def cancel_anim(self) -> None:
+        """ Cancel the animation that is playing. """
         self.anim_controller.cancel_anim()
 
     def play_anim_group(self, anim_group_name: str) -> None:
+        """ Play a random member of an animation group. Requires load_anims(). """
         logger_animation.info("Playing animation group {}".format(anim_group_name))
         animation_group = self.animation_groups.get(anim_group_name)
         if not animation_group:
@@ -585,6 +710,7 @@ class Client(event.Dispatcher):
         self.play_anim(member.name)
 
     def load_anims(self) -> None:
+        """ Load animation and animation group metadata from Cozmo's resources. """
         util.check_assets()
         anim_dir = str(util.get_cozmo_anim_dir())
         self._clip_metadata = anim_encoder.get_clip_metadata(anim_dir)
@@ -592,11 +718,13 @@ class Client(event.Dispatcher):
         resource_dir = str(util.get_cozmo_asset_dir())
         self.animation_groups = anim.load_animation_groups(resource_dir)
 
-    def get_anim_names(self) -> set:
+    def get_anim_names(self) -> set[str]:
+        """ Return the names of the loaded animations. """
         return set(self._clip_metadata.keys())
 
     @property
-    def anim_names(self) -> set:
+    def anim_names(self) -> set[str]:
+        """ Names of the loaded animations. """
         return self.get_anim_names()
 
     def set_volume(self, level: int) -> None:
@@ -605,19 +733,24 @@ class Client(event.Dispatcher):
         self.conn.send(pkt)
 
     def play_audio(self, fspec: str) -> None:
+        """ Play a 16-bit WAV file. """
         pkts = audio.load_wav(fspec)
         self.anim_controller.play_audio(pkts)
 
-    def activate_behavior(self, behavior):
+    def activate_behavior(self, behavior: "Behavior") -> None:
+        """ Activate a behavior and dispatch events to it. """
         self.add_child_dispatcher(behavior)
         behavior.activate()
 
-    def deactivate_behavior(self, behavior):
+    def deactivate_behavior(self, behavior: "Behavior") -> None:
+        """ Deactivate a behavior and stop dispatching events to it. """
         self.del_child_dispatcher(behavior)
         behavior.deactivate()
 
     def enable_animations(self, enabled: bool = True) -> None:
+        """ Enable or disable sending animation frames to the robot. """
         self.anim_controller.enable_animations(enabled)
 
     def enable_procedural_face(self, enabled: bool = True) -> None:
+        """ Enable or disable the procedural face, shown when no animation is playing. """
         self.anim_controller.enable_procedural_face(enabled)
