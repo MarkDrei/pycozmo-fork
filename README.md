@@ -2,6 +2,19 @@
 PyCozmo
 =======
 
+> **About this fork:** this is [zayfod/pycozmo](https://github.com/zayfod/pycozmo) plus additions that are offered
+> upstream and not merged yet:
+>
+> - an off-line animation renderer (`pycozmo.anim_renderer`) and `pycozmo_render` for MP4/GIF previews
+>   ([#93](https://github.com/zayfod/pycozmo/pull/93)),
+> - animation sound: WWise event resolution (`pycozmo.audiokinetic.resolver`) and clip audio mixing
+>   (`pycozmo.anim_audio`) ([#94](https://github.com/zayfod/pycozmo/pull/94)).
+>
+> A browser-based simulator built on these lives in
+> [MarkDrei/cozmo-simulator](https://github.com/MarkDrei/cozmo-simulator).
+> The Cozmo animation and sound resources are not part of this repository; they are Anki/DDL property and are
+> downloaded from an archive of the original app with `pycozmo_resources download`.
+
 `PyCozmo` is a pure-Python communication library, alternative SDK, and application for the
 [Cozmo robot](https://www.digitaldreamlabs.com/pages/cozmo) . It allows controlling a Cozmo robot directly, without
 having to go through a mobile device, running the Cozmo app.

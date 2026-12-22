@@ -19,3 +19,6 @@ __pycache__/
 /.pytest_cache/
 
 /examples/*.png
+
+# Machine-specific Claude Code notes
+/CLAUDE.local.md
