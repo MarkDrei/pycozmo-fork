@@ -2,6 +2,14 @@
 PyCozmo
 =======
 
+> **About this fork:** this is [zayfod/pycozmo](https://github.com/zayfod/pycozmo) with notes for working on it
+> (`CLAUDE.md`). Changes are offered upstream as pull requests.
+>
+> A browser-based simulator built on PyCozmo's animation renderer and animation sound lives in
+> [MarkDrei/cozmo-simulator](https://github.com/MarkDrei/cozmo-simulator).
+> The Cozmo animation and sound resources are not part of this repository; they are Anki/DDL property and are
+> downloaded from an archive of the original app with `pycozmo_resources download`.
+
 `PyCozmo` is a pure-Python communication library, alternative SDK, and application for the
 [Cozmo robot](https://www.digitaldreamlabs.com/pages/cozmo) . It allows controlling a Cozmo robot directly, without
 having to go through a mobile device, running the Cozmo app.
