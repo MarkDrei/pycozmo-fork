@@ -59,15 +59,32 @@ Sphinx sources in `docs/source/`. Changelog in `CHANGES.md`.
 
 ## Upstream contributions (PRs to zayfod/pycozmo)
 Lessons from zayfod's reviews; apply them before opening or updating a PR.
-- Read upstream's current `AGENTS.md` and `CONTRIBUTING.md` first (`git show upstream/master:AGENTS.md`); they
-  change. Rebase the PR branch onto `upstream/master` and account for related fixes zayfod made in the meantime.
+- **`git fetch upstream` right before** rebasing, pushing or opening a PR, and read the new commits: upstream moves
+  fast (31 commits in one day), and zayfod fixes bugs he sees in our forks himself (#129 made our timing PR moot).
+  Search upstream's log and PRs for the same fix before opening one.
+- Read upstream's current `AGENTS.md` and `CONTRIBUTING.md` (`git show upstream/master:AGENTS.md`) every time; they
+  change. Rebase onto `upstream/master` and adopt its current layout and tooling (since Dec 2026: ruff instead of
+  flake8, mypy strict, tests in `tests/`, CLI tools in `pycozmo/tools/` as `pycozmo_*` scripts).
+- **No session links and no "Generated with Claude Code" lines** in commits or PR descriptions (AGENTS.md, and the
+  user's wish for all repos). Credit Claude only with the `Co-Authored-By` trailer in commit messages.
 - Every fix gets a test that **fails without the fix**: run the new test against the upstream code before pushing.
+  Test the actual bug site (e.g. play through `Client.play_anim_ppclip()`), not only a new helper.
 - Find the actual trigger and describe it accurately, with the same wording in the code comment, commit message,
-  CHANGES.md and PR description. Check claims ("happens when …") with a minimal reproduction.
+  CHANGES.md and PR description. Check claims ("happens when …") with a minimal reproduction, and against upstream's
+  behaviour, not against an earlier version of our own PR.
 - Fix the whole class of bug, not the one call site: look for sibling code paths with the same failure and cover
-  them with one shared helper where it fits.
-- Tests: use the named properties and public API (`face.eyes[0].lids[0].bend = -0.5`), not raw indices like
-  `params[5 + 15]`; annotate test methods with `-> None`; match the style of the existing test files.
+  them with one shared helper where it fits. No duplicated logic; use `functools.lru_cache` rather than own caches.
+- Tests: pytest style (plain `assert`, `pytest.approx`, `tmp_path`, parametrize), no `unittest.TestCase`; named
+  properties and the public API (`face.eyes[0].lids[0].bend = -0.5`), not raw indices; `-> None` on test methods;
+  match the existing test files.
+- Code: module order docstring, imports, `__all__`, constants, variables, classes, functions (no module-level work
+  between functions, e.g. load fonts lazily); no nested functions; must run on any OS (no hard-coded system paths,
+  POSIX paths for ffmpeg lists).
 - Measure the effect on the stock resources locally (e.g. how many keyframes/clips are affected), but keep tests
   synthetic.
-- One short CHANGES.md entry at the top of "Unreleased".
+- One short CHANGES.md entry in "Unreleased", placed where upstream currently adds them (now: at the end). Docs
+  (e.g. README tool list) in the same PR.
+- Keep independent changes in separate PRs (e.g. a tool vs. a playback fix).
+- zayfod's decision: face interpolation is off-line only (renderer); robot playback sends procedural face keyframes
+  as they are. Anki's Vector engine interpolates per tick (`faceLayerManager.cpp`); revisit only with a test on a
+  real robot.
